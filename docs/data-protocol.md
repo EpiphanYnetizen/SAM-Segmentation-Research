@@ -2,6 +2,10 @@
 
 下游三方（组员 B 的推理、组员 A 的评测、组长的 UI）只认本文件。变更需全组同步。
 
+## 公开数据集边界
+
+FoodSeg103 是 [GitHub 官方仓库](https://github.com/LARC-CMU-SMU/FoodSeg103-Benchmark-v1)发布的公开数据集，不是小组自采数据。完整副本放在 `data/public/FoodSeg103/`，由组长私下共享，不进 Git。它沿用官方 `train/validation` 和 `0..103` 类别，不进入下面的自采集 `data/exports` 流程，也不与自采集的 `0..5` 类别混用。公开集实验子集及配置另行生成，源目录不要手改；获取方式和本地结构见 [`../data/README.md`](../data/README.md)。
+
 ## 目录规则
 
 ```text

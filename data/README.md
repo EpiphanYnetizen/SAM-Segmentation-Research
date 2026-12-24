@@ -3,10 +3,72 @@
 本模块负责将采集的照片转换为模型可直接使用的 `images/` 与 `masks/`，并划分为 train/val/test。
 本模块产出是组员 B 与组长的上游输入，规则如需调整，**变更前须在全组同步**。
 
+## 公开数据集：FoodSeg103
+
+课程最终论文要求至少使用一个公开数据集和一个自采数据集。本项目公开集选用
+[FoodSeg103](https://github.com/LARC-CMU-SMU/FoodSeg103-Benchmark-v1)，它包含 7,118 张图片、
+103 个食材类别和像素级 mask；官方划分为 4,983 张训练图片和 2,135 张验证图片。
+**它就是上述 GitHub 官方仓库发布的数据集，不是我们小组自己拍摄的数据。**
+
+- 本地统一放在 `data/public/FoodSeg103/`，整个 `data/public/` 已被 Git 忽略，不要提交图片、mask 或 Parquet 文件。
+- 组长黄闻喆保存一份完整副本。**下载不方便的组员直接找组长私发，收到后放到上述路径即可，不需要每个人重复下载。**
+- 本地文件通过 [Hugging Face 镜像](https://huggingface.co/datasets/EduardoPacheco/FoodSeg103)下载；镜像只是下载渠道，数据集来源仍是 FoodSeg103 GitHub 官方项目。
+- 公开集保留自己的 `0..103` 类别；自采集仍使用 `data/categories.yaml` 的 `0..5` 与 `255 ignore`。两套类别不要强行合并，实验结果分别报告。
+- 公开集不是组员 A 的人工标注产物，不要放进 `data/raw/`、`data/annotations/` 或 `data/exports/`，也不要用自采集的转换脚本覆盖它。
+
+本地副本已经整理为以下结构，图片与 mask 按文件名一一对应：
+
+```text
+data/public/FoodSeg103/
+  train/
+    images/           # 4,983 张官方训练图片
+    masks/            # 对应的单通道 PNG mask
+  validation/
+    images/           # 2,135 张官方验证图片
+    masks/            # 对应的单通道 PNG mask
+  parquet/            # 下载的 4 个原始分片，保留用于核对和传输
+  metadata/           # 每张图的类别编号、尺寸等基本信息
+  id2label.json       # FoodSeg103 的 0..103 类别对照表
+```
+
+组员 A 不需要标注公开集。上述目录是完整源数据，不要手工增删；后续公开集实验会从这里生成固定子集和对应配置，不能直接套用自采集的 `0..5` 类别配置。
+本地 JPG 已按 EXIF 信息转正，保证程序读入的图片方向与 mask 一致；未经修改的原始下载分片仍保留在 `parquet/`。
+
+FoodSeg103 用于公开数据实验，下面的 Label Studio 流程只针对自采食堂照片。
+
+## 自己拍的照片放哪里
+
+**是，自己拍摄的原始 JPG/PNG 照片统一放 `data/raw/`。** 但 `raw/` 只是原图归档处，脚本不会自动读取它；Label Studio 标注时可以直接从这里选图。
+
+自采数据的完整流向是：
+
+```text
+自己拍的照片
+  → data/raw/                         原始照片归档
+  → 在 Label Studio 中勾勒食物轮廓并选择类别
+  → 导出 JSON，放 data/annotations/   标注记录留底
+  → 运行 labelstudio_to_masks.py
+  → data/exports/images/ + masks/     转换后的原图和 PNG mask
+  → data/splits/                      划分 train / val / test
+```
+
+`annotations/` 保存的是 **Label Studio 导出的 JSON 标注记录**，里面记录每张图画了哪些区域、区域属于什么类别。它不是照片，也不是最终的 mask；保留它是为了以后修改标注或重新转换。
+
+### mask 是什么
+
+mask 是与原图**尺寸相同、文件名对应**的单通道 PNG，用来表示“每个像素属于什么类别”。可以把它理解成人工标注的标准答案：
+
+- 自采集：`0` 背景、`1` 肉、`2` 鱼、`3` 青菜、`4` 米饭、`5` 其他食物、`255` 忽略。
+- FoodSeg103：使用它自己的 `0..103` 类别，定义在 `id2label.json`，不要套用自采集类别。
+- 训练和评测会读取 mask；普通看图软件打开时可能接近全黑，因为像素值 `1..5` 本身很暗，不代表文件是空的。
+- 一张原图只对应一张 mask；同一张图里的多个食物和不同类别都记录在这张 PNG 中。
+
 ## 目录
 
 ```text
 data/
+  public/
+    FoodSeg103/       # 公开数据集完整副本，仅保存在本地，不进 Git
   raw/
     .gitkeep            # 占位文件；照片放这里或你自己的目录，内容 git 忽略
   annotations/

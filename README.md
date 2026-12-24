@@ -15,12 +15,15 @@
 
 ## 项目要做什么
 
-一句话：先测 SAM 在自采食堂菜品上的零样本能力与失败边界，再用 LoRA 后训练 SAM 的 image encoder 和 mask decoder，用 mIoU / Dice / 边界 F1 对比 `zero-shot vs fine-tuned`，最后做一个能上传图片的分割演示 UI。
+一句话：先在公开数据集 FoodSeg103 和自采食堂数据集上分别测 SAM 的零样本能力与失败边界，再用 LoRA 后训练 SAM 的 image encoder 和 mask decoder，用 mIoU / Dice / 边界 F1 对比 `zero-shot vs fine-tuned`，最后做一个能上传图片的分割演示 UI。
 
 ```text
-自采照片 → 标注 → 数据集划分 ─┬→ zero-shot 推理 → 评测 ─┐
-                              └→ LoRA 微调 → 再推理 → 评测 ─┴→ 对比表 → 报告 / PPT / 视频
+公开 FoodSeg103 ─→ 公开集实验 ─┐
+                               ├→ zero-shot vs 两条微调 → 分别评测 → 对比表 → 报告
+自采照片 → 标注 → 自采集实验 ──┘
 ```
+
+公开集完整副本由组长保管并私下共享；下载不方便时直接找组长获取。公开集和自采集的图片、mask 都不进 Git，放置位置和类别规则见 [`data/README.md`](./data/README.md)。
 
 ## 当前实现状态
 
