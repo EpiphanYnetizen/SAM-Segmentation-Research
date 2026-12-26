@@ -4,7 +4,7 @@
 
 ## 公开数据集边界
 
-FoodSeg103 是 [GitHub 官方仓库](https://github.com/LARC-CMU-SMU/FoodSeg103-Benchmark-v1)发布的公开数据集，不是小组自采数据。完整副本放在 `data/public/FoodSeg103/`，由组长私下共享，不进 Git。它沿用官方 `train/validation` 和 `0..103` 类别，不进入下面的自采集 `data/exports` 流程，也不与自采集的 `0..5` 类别混用。公开集实验子集及配置另行生成，源目录不要手改；获取方式和本地结构见 [`../data/README.md`](../data/README.md)。
+FoodSeg103 是 [GitHub 官方仓库](https://github.com/LARC-CMU-SMU/FoodSeg103-Benchmark-v1)发布的公开数据集，不是小组自采数据。完整原始副本放在 `data/public/FoodSeg103/`，保留官方 `train/validation` 和 `0..103` 标签；实验使用 `data/public/FoodSeg103_mapped/`，它通过 `data/foodseg103_mapping.yaml` 映射为项目统一的 `0..5` 类别。两个目录都由组长私下共享，不进 Git，源目录和生成目录都不要手改。公开集不进入下面的自采集 `data/exports` 流程；实验子集及训练配置另行生成。获取方式和本地结构见 [`../data/README.md`](../data/README.md)。
 
 ## 目录规则
 
