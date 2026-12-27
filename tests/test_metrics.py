@@ -17,3 +17,23 @@ def test_compute_metrics_smoke():
     result = metrics.compute_metrics(pred, gt)
     assert result["mIoU"] > 0.99
     assert result["meanDice"] > 0.99
+
+
+def test_filter_small_components_preserves_large_instances_and_ignore():
+    gt = np.zeros((20, 20), dtype=np.uint8)
+    gt[0, 0] = 255
+    gt[1, 1] = 1
+    gt[3:8, 3:8] = 1
+    gt[12:15, 12:15] = 3
+
+    filtered = metrics.filter_small_components(gt, min_area=5)
+
+    assert filtered[0, 0] == 255
+    assert filtered[1, 1] == 0
+    assert np.count_nonzero(filtered == 1) == 25
+    assert np.count_nonzero(filtered == 3) == 9
+
+
+def test_filter_small_components_rejects_invalid_area():
+    with np.testing.assert_raises(ValueError):
+        metrics.filter_small_components(np.zeros((4, 4), dtype=np.uint8), 0)

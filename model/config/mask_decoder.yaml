@@ -4,12 +4,13 @@ device: cuda
 
 data_dir: data/splits/train
 val_dir: data/splits/val
-out_dir: outputs/mask_decoder_v1
+out_dir: outputs/mask_decoder_e2_lr5e5
 seed: 42
 
 training:
-  epochs: 5
+  epochs: 2
   batch_size: 1
-  learning_rate: 1.0e-4
+  learning_rate: 5.0e-5
+  min_instance_area: 500
   freeze: [image_encoder, prompt_encoder]
   loss: focal_dice

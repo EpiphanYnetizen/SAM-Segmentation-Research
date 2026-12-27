@@ -17,6 +17,7 @@ data/splits/*
 !data/splits/.gitkeep
 data/public/*
 !data/public/.gitkeep
+data/experiments/
 outputs/
 docs/video-script.md
 checkpoints/

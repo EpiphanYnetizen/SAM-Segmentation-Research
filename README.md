@@ -15,7 +15,7 @@
 
 ## 项目要做什么
 
-一句话：先在公开数据集 FoodSeg103 和自采食堂数据集上分别测 SAM 的零样本能力与失败边界，再用 LoRA 后训练 SAM 的 image encoder 和 mask decoder，用 mIoU / Dice / 边界 F1 对比 `zero-shot vs fine-tuned`，最后做一个能上传图片的分割演示 UI。
+一句话：在公开数据集 FoodSeg103 和自采食堂数据集上研究 SAM 的分割失败边界，再分别微调 image encoder（LoRA）和 mask decoder，用 mIoU / Dice / 边界 F1 对比微调前后表现，最后提供点提示分割演示 UI。
 
 ```text
 公开 FoodSeg103 ─→ 公开集实验 ─┐
@@ -34,20 +34,25 @@
 | `scripts/labelstudio_to_masks.py` | 将 Label Studio 导出的 JSON 转成 `data/exports/{images,masks}` |
 | `scripts/validate_dataset.py` | 校验图片与 mask 配套、尺寸一致、类别合法、重复图片 |
 | `scripts/split_dataset.py` | 将 `data/exports` 划分为 `data/splits/{train,val,test}` |
+| `scripts/audit_dataset.py` | 统计类别覆盖、碎小连通域和需要优先复核的图片，不修改标注 |
+| `scripts/prepare_mixed_experiment.py` | 固定抽取 FoodSeg103 子集（80/20/80，seed 42），并生成 `public` / `mixed` 实验目录（不进 Git） |
+| `scripts/run_matrix_inference.py` | 对 raw / decoder / lora / both 四种配置统一跑 val 与两个 test 的推理和评估 |
+| `scripts/summarize_matrix.py` | 汇总 `outputs/matrix` 下所有 `metrics.json`，生成三来源对比表 |
 | `scripts/convert_masks.py` | 将其他工具导出的 PNG mask 规整为 0..5 类别（Label Studio 流程不需要） |
 | `model/zero_shot_inference.py` | 加载 SAM 按 GT 单点提示推理（oracle-point，不是自动实例分割）；`--lora-dir` / `--decoder-ckpt` 可评测两条微调分支 |
 | `evaluation/evaluate.py` | 对齐 GT 与预测 mask，输出 mIoU / Dice / 边界 F1 |
 | `scripts/run_ablation.py` | 汇总多份评测结果，生成 Markdown 对比表 |
 | `model/quick_demo.py` | 不依赖标注，单图验证权重与显卡（点提示或自动模式） |
-| `app/main.py` | Gradio 点提示演示：点图或输入坐标，返回叠加 mask 与 score |
+| `app/main.py` | Gradio 点提示演示：默认加载统一微调权重，返回叠加 mask 与 score |
 | `model/train_mask_decoder.py` | mask decoder 训练循环：冻结 encoder/prompt，focal+dice，保存 checkpoint |
+| `model/train_lora.py` | image encoder LoRA 训练、原图尺寸验证、adapter 保存 |
 
-### 待实现（LoRA 训练循环未接）
+两条训练流程均已完成真实数据实验，三来源对比实验也已完成。统一交付权重（`checkpoints/finetuned/`）现在是“自采集 + FoodSeg103”混合训练、按混合 val 选出的组合模型，网页默认加载它；首版自采集单集权重备份在本地 `checkpoints/finetuned_self_only/` 作对照（两者都不进 Git）：
 
-| 模块 | 已有 | 待办 | 负责人 |
-|---|---|---|---|
-| `model/train_lora.py` | 配置加载、LoRA 注入、`--check` 自检 | 训练循环、checkpoint 保存 | 组员 B |
-未实现的部分会明确报错退出，不会静默输出全零结果。训练前先跑自检：
+- `checkpoints/finetuned/encoder_lora/`
+- `checkpoints/finetuned/mask_decoder.pth`
+
+训练前先跑自检：
 
 ```powershell
 python model\train_lora.py --check
@@ -59,9 +64,9 @@ python model\train_mask_decoder.py --check
 1. 组员 A：按 [`data/README.md`](./data/README.md) 用 Label Studio 标注，导出 JSON 后用 `scripts/labelstudio_to_masks.py` 转成 PNG mask，再划分 `data/splits/{train,val,test}`。
 2. 组员 B：安装 `model/requirements.txt`，下载权重，在 `val` 上运行 `model/zero_shot_inference.py`。
 3. 组员 A：运行 `evaluation/evaluate.py`，产出第一份 `outputs/zero_shot_metrics.json` 基线。
-4. 组员 B：`python model\train_lora.py --check` 通过后，补训练循环，产出 `checkpoints/lora/encoder/<run_id>/`。
-5. 组长：`train_mask_decoder.py` 已实现训练循环；A 的数据到位后直接训练，产出 `outputs/mask_decoder_v1/mask_decoder.pth`。
-6. 组长：`app/main.py` 已接点提示演示；微调后加 `--lora-dir` / `--decoder-ckpt` 即可加载新权重。
+4. 组员 B：训练 image encoder LoRA，产出 adapter，并只在 `val` 上选择 checkpoint。
+5. 组长：训练 mask decoder，使用同一数据划分和提示协议做消融对比。
+6. 组长：运行 `app/main.py` 做演示；标注修正后必须重新转换、训练和评测，并在保持测试集隔离的前提下更新划分，旧结果不能沿用。
 
 > `data/exports/images`、`data/exports/masks`、`data/annotations`、`data/splits` 已建好；空目录用 `.gitkeep` 占位，真实数据不会进 Git。
 
@@ -76,16 +81,27 @@ python scripts\labelstudio_to_masks.py --export <导出的.json> --image-dir <�
 python scripts\validate_dataset.py --data-dir data\exports
 python scripts\split_dataset.py --data-dir data\exports --out data\splits
 
+# 只读审查：类别覆盖与碎小连通域，不会修改 mask
+python scripts/audit_dataset.py --data-dir data/exports --out outputs/dataset_audit.json
+
 # zero-shot 推理、评测
 python model\zero_shot_inference.py --checkpoint checkpoints\sam_vit_b_01ec64.pth --data-dir data\splits\val --out outputs\zero_shot
 python evaluation\evaluate.py --gt data\splits\val --pred outputs\zero_shot --out outputs\zero_shot_metrics.json
 
-# 微调后推理（二选一）
+# 微调后推理（单独分支）
 python model\zero_shot_inference.py --data-dir data\splits\val --lora-dir checkpoints\lora\encoder\<run_id> --out outputs\finetuned
 python model\zero_shot_inference.py --data-dir data\splits\val --decoder-ckpt checkpoints\lora\mask_decoder\<run_id>\mask_decoder.pth --out outputs\mask_decoder_v1
 
+# 同时加载两条分支的统一交付权重
+python model\zero_shot_inference.py --data-dir data\splits\val --lora-dir checkpoints\finetuned\encoder_lora --decoder-ckpt checkpoints\finetuned\mask_decoder.pth --out outputs\finetuned_combined
+
 # 汇总对比表
 python scripts\run_ablation.py --metrics outputs\zero_shot_metrics.json outputs\finetuned_metrics.json --out outputs\ablation_table.md
+
+# 三来源对比实验：生成固定公开子集 → 训练 → 统一推理评估 → 汇总
+python scripts\prepare_mixed_experiment.py
+python scripts\run_matrix_inference.py
+python scripts\summarize_matrix.py --out outputs\matrix\summary.md
 ```
 
 ## 硬节点
@@ -105,12 +121,23 @@ python scripts\run_ablation.py --metrics outputs\zero_shot_metrics.json outputs\
 - [x] 开题 PPT（3 页）+ 视频（3 分钟）
 - [x] 数据工具链（JSON 转 mask → 校验 → 7:1:2 划分）
 - [x] zero-shot 推理脚本与评测指标
-- [ ] 组员 A：自采 80-120 张并标注（目标 400-600 个实例）
-- [ ] 组员 B：补 `train_lora.py` 训练循环，产出 encoder LoRA
+- [ ] 组员 A：复核现有 57 张标注并补充鱼类样本，按测试集隔离规则更新数据划分
+- [x] 组员 B：实现 `train_lora.py`，产出 encoder LoRA
 - [x] 组长：接入 Gradio 点提示演示
-- [x] 组长：`train_mask_decoder.py` 训练循环（合成数据已跑通）
-- [ ] 三人：`zero-shot vs fine-tuned` 对比表
+- [x] 组长：实现并跑通 `train_mask_decoder.py` 真实数据训练
+- [x] 三人：完成首版 `zero-shot vs fine-tuned` 对比表（标注复核前仅作初步结果）
+- [x] 三人：完成 FoodSeg103 公开集实验与三来源对比（固定 80/20/80 子集，结果见 `docs/report/results.md`）
+- [ ] 三人：补充失败案例图鉴、各类别指标与自动 mask / 网格点补充实验
 - [ ] 最终报告 + 答辩演示
+
+## 当前结果边界
+
+- 自采集现有 57 张图；`fish` 类别为 0 张。公开子集已按约 20% 含鱼分层抽取，鱼类别只在公开数据上被训练/评估，自采鱼类性能未知。
+- 早期图片按可见食材实例拆分标注，Label Studio task 46–59 的标注粒度明显不同，必须人工统一复核。
+- 面积小于 500 像素的 GT 连通域不参与提示和评测；这只是统一实验口径，不会修复错误类别或错误轮廓。
+- 三来源对比结果见 [`docs/report/results.md`](./docs/report/results.md)：公开 test 上最好的是仅公开训练的 LoRA + decoder（mIoU 0.591 / Dice 0.695）；自采 test 上最高是混合训练的 LoRA + decoder（0.598 / 0.699，仅 11 张，波动大）。自采标注尚未完成语义复核，仍属初步结果。
+- 当前评测是 **GT 点提示分割**，不是自动发现所有食物，也不是自动分类；失败案例图鉴与自动模式实验仍未完成。
+- 公开子集清单见 `data/manifests/foodseg103_mix_42.json`；`data/experiments/` 与 `outputs/` 均不进 Git，换机器需重跑 `prepare_mixed_experiment.py` 与训练/评估命令。
 
 ## 环境准备
 
@@ -128,7 +155,9 @@ pip install -r requirements.txt
 | 组员 B | `pip install -r model/requirements.txt` |
 | 组长（要跑 UI） | `pip install -r app/requirements.txt` |
 
-Windows 上 `torch` 必须用 cu118 轮子。`model/requirements.txt` 已固定 `torch==2.7.1+cu118` 与 `torchvision==0.22.1+cu118`，直接安装即可。单独装 torch 时若不指定索引，会装成 CPU 版，SAM 推理会慢几十倍。
+当前项目 `.venv` 使用 Python 3.10。Windows GPU 环境在 `model/requirements.txt` 中固定为
+`torch==2.11.0+cu128` 与 `torchvision==0.26.0+cu128`，并使用 PyTorch cu128 索引。
+组员应统一 Python 与依赖版本；如果显卡或驱动不支持该组合，先全组确认后再整体调整，不要各自混装。
 
 验证环境：
 

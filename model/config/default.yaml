@@ -3,21 +3,20 @@ checkpoint: checkpoints/sam_vit_b_01ec64.pth
 device: cuda
 
 data_dir: data/splits/train
-out_dir: outputs/finetuned
+val_dir: data/splits/val
+out_dir: outputs/lora_encoder_e2_lr1e4_enc
 
 lora:
   rank: 8
   alpha: 16
   dropout: 0.1
-  # SAM ViT 的注意力层参数名是 qkv / proj（不是 query / value），
-  # 写错时 peft 会直接报 Target modules not found。
-  target_modules:
-    - qkv
-    - proj
+  # 只给 image_encoder 的注意力层挂 LoRA，避免误匹配 mask_decoder 的 q_proj/proj。
+  target_modules: 'image_encoder\.blocks\.\d+\.attn\.(qkv|proj)$'
 
 training:
-  epochs: 5
+  epochs: 2
   batch_size: 1
   grad_accum: 4
-  learning_rate: 3.0e-4
+  learning_rate: 1.0e-4
+  min_instance_area: 500
   seed: 42

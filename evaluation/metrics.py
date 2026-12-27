@@ -8,6 +8,21 @@ import numpy as np
 from scipy import ndimage
 
 
+def filter_small_components(mask: np.ndarray, min_area: int = 1) -> np.ndarray:
+    """Remove same-class connected components smaller than ``min_area`` pixels."""
+    if min_area < 1:
+        raise ValueError("min_area 必须 >= 1")
+    if min_area == 1:
+        return mask.copy()
+    filtered = mask.copy()
+    for label in sorted({int(x) for x in np.unique(mask) if x not in (0, 255)}):
+        components, _count = ndimage.label(mask == label)
+        for instance, region in enumerate(ndimage.find_objects(components), start=1):
+            if region is not None and int((components[region] == instance).sum()) < min_area:
+                filtered[components == instance] = 0
+    return filtered
+
+
 def mask_boundary(mask: np.ndarray) -> np.ndarray:
     eroded = ndimage.binary_erosion(mask, iterations=1)
     return mask & ~eroded

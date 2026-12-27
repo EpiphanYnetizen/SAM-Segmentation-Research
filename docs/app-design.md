@@ -1,14 +1,14 @@
 # 前后端设计（可视化 Demo）
 
-> **状态：设计稿，未实现。** 仓库里没有 `app/api/` 和 `app/web/`，
-> 当前可运行的是 `app/main.py`（Gradio 骨架，推理未接入）。
+> **状态：Vue + FastAPI 二期方案尚未实现。** 仓库里没有 `app/api/` 和 `app/web/`，
+> 当前可运行的是 `app/main.py`（Gradio 点提示推理，支持加载统一微调权重）。
 > 本文描述的是二期方案，按里程碑推进前请先完成模型侧。
 
 本文只描述 `app/` 的内部设计，不改变根 [`README.md`](../README.md) 里的模块边界：`app/` 只读推理结果，不训练、不评测。
 
 ## 0. 当前入口
 
-`app/main.py` 目前是 Gradio 界面骨架，`render_mask()` 尚未接入真实 SAM，提交时会明确报错：
+`app/main.py` 已接入真实 SAM 点提示推理：
 
 ```bash
 pip install -r app/requirements.txt
@@ -16,8 +16,8 @@ python app/main.py --checkpoint checkpoints/sam_vit_b_01ec64.pth
 # 浏览器访问 http://localhost:7860
 ```
 
-接入推理时只改 `render_mask()` 内部（详见 [`../app/README.md`](../app/README.md)），
-部署参数保持 `--checkpoint` / `--host` / `--port` 不变。本文的 Vue + FastAPI 属于二期方案。
+它默认优先加载 `checkpoints/finetuned/` 下的组合权重，不存在时回退原始 SAM。
+使用说明见 [`../app/README.md`](../app/README.md)；本文的 Vue + FastAPI 属于二期方案。
 
 ## 1. 目标与非目标
 

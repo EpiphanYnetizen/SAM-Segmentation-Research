@@ -4,7 +4,7 @@
 
 ## 公开数据集边界
 
-FoodSeg103 是 [GitHub 官方仓库](https://github.com/LARC-CMU-SMU/FoodSeg103-Benchmark-v1)发布的公开数据集，不是小组自采数据。完整原始副本放在 `data/public/FoodSeg103/`，保留官方 `train/validation` 和 `0..103` 标签；实验使用 `data/public/FoodSeg103_mapped/`，它通过 `data/foodseg103_mapping.yaml` 映射为项目统一的 `0..5` 类别。两个目录都由组长私下共享，不进 Git，源目录和生成目录都不要手改。公开集不进入下面的自采集 `data/exports` 流程；实验子集及训练配置另行生成。获取方式和本地结构见 [`../data/README.md`](../data/README.md)。
+FoodSeg103 是 [GitHub 官方仓库](https://github.com/LARC-CMU-SMU/FoodSeg103-Benchmark-v1)发布的公开数据集，不是小组自采数据。完整原始副本放在 `data/public/FoodSeg103/`，保留官方 `train/validation` 和 `0..103` 标签；实验使用 `data/public/FoodSeg103_mapped/`，它通过 `data/foodseg103_mapping.yaml` 映射为项目统一的 `0..5` 类别。两个目录都由组长私下共享，不进 Git，源目录和生成目录都不要手改。公开集不进入下面的自采集 `data/exports` 流程；固定实验子集由 `scripts/prepare_mixed_experiment.py` 生成到 `data/experiments/`（不进 Git），选样清单为 `data/manifests/foodseg103_mix_42.json`，训练配置见 [`experiment-plan.md`](./experiment-plan.md)。获取方式和本地结构见 [`../data/README.md`](../data/README.md)。
 
 ## 目录规则
 
@@ -46,8 +46,8 @@ Label Studio 导出的 JSON 必须经 `scripts/labelstudio_to_masks.py` 转换�
 | 数据集划分 | `data/splits/{train,val,test}/` | 组员 A | 组员 B、组长 |
 | 推理结果 | `outputs/<run>/` | 组员 B、组长 | 组员 A 评测、组长 UI |
 | 评测指标 | `outputs/<run>_metrics.json` | 组员 A | 组长出对比表 |
-| encoder checkpoint | `checkpoints/lora/encoder/<run_id>/` | 组员 B | 推理与 UI |
-| mask decoder checkpoint | `checkpoints/lora/mask_decoder/<run_id>/` | 组长 | 推理与 UI |
+| encoder checkpoint | `checkpoints/finetuned/encoder_lora/` | 组员 B | 推理与 UI |
+| mask decoder checkpoint | `checkpoints/finetuned/mask_decoder.pth` | 组长 | 推理与 UI |
 
 ## 评测输入输出
 
@@ -55,4 +55,6 @@ Label Studio 导出的 JSON 必须经 `scripts/labelstudio_to_masks.py` 转换�
 python evaluation/evaluate.py --gt data/splits/val --pred outputs/zero_shot --out outputs/zero_shot_metrics.json
 ```
 
-输出 JSON：`n`、`summary`（mIoU / meanDice / meanBoundaryF1）、`per_image`。
+输出 JSON：`n`、`summary`（mIoU / meanDice / meanBoundaryF1）、`min_instance_area`、
+`extra_predictions`、`per_image`。默认过滤面积小于 500 像素的 GT 同类连通域，
+必须与推理提示使用同一阈值。

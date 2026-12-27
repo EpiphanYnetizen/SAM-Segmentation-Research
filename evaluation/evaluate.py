@@ -12,9 +12,9 @@ import numpy as np
 from PIL import Image
 
 try:
-    from .metrics import compute_metrics
+    from .metrics import compute_metrics, filter_small_components
 except ImportError:
-    from metrics import compute_metrics
+    from metrics import compute_metrics, filter_small_components
 
 
 def find_masks(root: Path, role: str) -> dict[str, Path]:
@@ -37,12 +37,21 @@ def main() -> None:
         action="store_true",
         help="允许 GT 缺少对应预测并跳过；仅用于排查，正式结果不要使用",
     )
+    parser.add_argument(
+        "--min-instance-area",
+        type=int,
+        default=500,
+        help="GT 与提示使用同一面积过滤规则；默认 500，设 1 表示不过滤",
+    )
     args = parser.parse_args()
+    if args.min_instance_area < 1:
+        raise SystemExit("--min-instance-area 必须 >= 1")
 
     gt_map = find_masks(args.gt, "GT")
     pred_map = find_masks(args.pred, "预测")
     common = sorted(set(gt_map) & set(pred_map))
     missing = sorted(set(gt_map) - set(pred_map))
+    extra = sorted(set(pred_map) - set(gt_map))
     if not common:
         raise SystemExit(
             "GT 与预测没有任何同名 mask，无法评测。\n"
@@ -57,6 +66,12 @@ def main() -> None:
             "请补齐预测。若只是排查，可显式加 --allow-missing 跳过；"
             "跳过后的指标会偏高，不能作为正式结果。"
         )
+    if extra:
+        raise SystemExit(
+            f"{len(extra)} 张预测没有对应 GT，可能是旧输出或错误目录。\n"
+            f"  多余示例: {', '.join(extra[:10])}\n"
+            "请使用与本次 GT 完全对应的预测目录；--allow-missing 不会放过多余预测。"
+        )
     if missing:
         print(
             f"警告: 已跳过 {len(missing)} 张缺少预测的 GT；"
@@ -67,6 +82,11 @@ def main() -> None:
     for name in common:
         gt = np.asarray(Image.open(gt_map[name]).convert("L"), dtype=np.uint8)
         pred = np.asarray(Image.open(pred_map[name]).convert("L"), dtype=np.uint8)
+        if pred.shape != gt.shape:
+            raise SystemExit(
+                f"{name}: GT 与预测尺寸不一致 {gt.shape} vs {pred.shape}"
+            )
+        gt = filter_small_components(gt, args.min_instance_area)
         per_image[name] = compute_metrics(pred, gt)
 
     agg: dict[str, float] = {}
@@ -78,6 +98,8 @@ def main() -> None:
         "summary": agg,
         "skipped_missing": len(missing),
         "allow_missing": bool(args.allow_missing),
+        "min_instance_area": args.min_instance_area,
+        "extra_predictions": len(extra),
         "per_image": per_image,
     }
     args.out.parent.mkdir(parents=True, exist_ok=True)

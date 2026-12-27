@@ -46,6 +46,7 @@ def list_image_mask_pairs(data_dir: Path) -> list[tuple[Path, Path]]:
 
 def instance_prompts(
     gt_mask: np.ndarray,
+    min_area: int = 1,
 ) -> list[tuple[int, tuple[int, int], tuple[int, int, int, int], int]]:
     """把类别 mask 拆成实例，返回 (类别, 内部点, 外接框, 实例编号)。
 
@@ -57,14 +58,19 @@ def instance_prompts(
 
     prompts = []
     for label in sorted({int(x) for x in np.unique(gt_mask) if x not in (0, 255)}):
-        labeled, count = ndimage.label(gt_mask == label)
-        for inst in range(1, count + 1):
-            ys, xs = np.nonzero(labeled == inst)
-            if xs.size == 0:
+        labeled, _count = ndimage.label(gt_mask == label)
+        for inst, region in enumerate(ndimage.find_objects(labeled), start=1):
+            if region is None:
                 continue
-            deepest = int(np.argmax(ndimage.distance_transform_edt(labeled == inst)[ys, xs]))
-            point = (int(xs[deepest]), int(ys[deepest]))
-            box = (int(xs.min()), int(ys.min()), int(xs.max()), int(ys.max()))
+            sub_mask = labeled[region] == inst
+            if int(sub_mask.sum()) < min_area:
+                continue
+            dist = ndimage.distance_transform_edt(sub_mask)
+            local_y, local_x = np.unravel_index(int(np.argmax(dist)), dist.shape)
+            y0, y1 = region[0].start, region[0].stop - 1
+            x0, x1 = region[1].start, region[1].stop - 1
+            point = (int(x0 + local_x), int(y0 + local_y))
+            box = (int(x0), int(y0), int(x1), int(y1))
             prompts.append((label, point, box, inst))
     return prompts
 

@@ -21,6 +21,12 @@ python evaluation/evaluate.py --gt data/splits/val --pred outputs/zero_shot --ou
 
 默认要求 GT 与预测一一对应；有 GT 缺少预测会直接报错。只有排查时才能显式加
 `--allow-missing` 跳过，跳过后的指标会偏高，不能写进正式对比表。
+预测目录存在多余 PNG、GT 与预测尺寸不一致时也会直接报错，避免把旧输出算进新实验。
+`--allow-missing` 只允许缺少预测，不会允许多余预测。
+
+默认使用 `--min-instance-area 500` 过滤 GT 中面积小于 500 像素的同类连通域，与
+`zero_shot_inference.py` 的提示生成规则一致。需要改阈值时，推理和评测必须传入完全相同的值；
+正式结果必须记录该参数。过滤只处理碎点，不会修正标错类别、漏标或轮廓不准。
 
 微调后评测复用同一脚本，仅替换 `--pred` 为 `outputs/finetuned` 或 `outputs/mask_decoder_v1`。
 
@@ -30,6 +36,8 @@ python evaluation/evaluate.py --gt data/splits/val --pred outputs/zero_shot --ou
 {
   "n": 42,
   "summary": { "mIoU": 0.0, "meanDice": 0.0, "meanBoundaryF1": 0.0 },
+  "min_instance_area": 500,
+  "extra_predictions": 0,
   "per_image": { "img_001": { "mIoU": 0.0, "meanDice": 0.0, "meanBoundaryF1": 0.0 } }
 }
 ```

@@ -35,37 +35,40 @@ python model/zero_shot_inference.py --checkpoint checkpoints/sam_vit_b_01ec64.pt
 ```
 
 产出 `outputs/zero_shot/`，移交组员 A 评测。
+同目录还会生成 `<run>_manifest.json`，记录权重路径、数据目录和 `min_instance_area`，
+复现实验时应与 metrics JSON 一起保留。
 
 注意：这是 **GT 点提示**（oracle-point）评测，提示点来自 GT mask，不是自动实例分割。
 报告里必须写明提示协议；要回答“SAM 能否自动发现所有菜品”，需要另做网格点或自动
 mask 实验，不能和当前指标混在一起。重叠实例当前按写入顺序覆盖，遮挡场景的类别可能
 有偏差，结果分析时要单独说明。
 
-### 4. LoRA 微调 image encoder（待补训练循环）
+### 4. LoRA 微调 image encoder
 
-先自检环境和挂载点，输出应类似 `0.5 M 可训练参数`：
+先自检环境和挂载点，输出应为约 `0.442 M 可训练参数`：
 
 ```bash
 python model/train_lora.py --check
 ```
 
-自检通过后再补训练循环。需要实现的部分：
+训练循环已实现：从 `data/splits/train` 读图，只给 `image_encoder` 的注意力层挂 LoRA，
+冻结 prompt encoder 与 mask decoder；loss 用 focal + dice，保存 PEFT adapter。
 
-1. 从 `data/splits/train` 读 (image, mask)，用 `sam_runtime.instance_prompts` 把 mask 拆成实例；
-2. 每个实例取内部点，按 `SamPredictor` 相同的前处理后跑 `image_encoder → prompt_encoder → mask_decoder`；
-3. 只反传 LoRA 参数（`get_peft_model` 已自动冻结其余参数），loss 用 BCE + Dice；
-4. 保存 adapter 到 `checkpoints/lora/encoder/<run_id>/`（`save_pretrained` 会写 `adapter_config.json` 和 `adapter_model.bin`）；
-5. 保存 `train_config.json`，记录 epoch、lr、rank、训练集大小，方便复现。
+```bash
+python model/train_lora.py --data-dir data/splits/train --val-dir data/splits/val \
+  --epochs 2 --lr 1e-4 --out outputs/lora_encoder_e2_lr1e4_enc
+```
 
 训练完成后用同一个推理脚本评测：
 
 ```bash
 python model/zero_shot_inference.py --data-dir data/splits/val \
-  --lora-dir checkpoints/lora/encoder/<run_id> --out outputs/finetuned
+  --lora-dir outputs/lora_encoder_e2_lr1e4_enc --out outputs/lora_encoder_e2_lr1e4_enc_val
 ```
 
-`target_modules` 必须是 `qkv` 和 `proj`。写成 `query`/`value` 会直接报
-`Target modules not found in the base model`，这是 SAM 与 HuggingFace 模型的命名差异。
+`target_modules` 在 `model/config/default.yaml` 中用正则限定为
+`image_encoder\.blocks\.\d+\.attn\.(qkv|proj)$`。不要只写 `proj`，否则会把
+mask decoder 的 `q_proj/k_proj/v_proj/out_proj` 一起挂上 LoRA。
 
 ### 5. 不标注也能先验证环境
 
@@ -98,8 +101,7 @@ python model/train_mask_decoder.py --data-dir outputs/smoke_train \
 `outputs/smoke_train_run/mask_decoder.pth` 可被
 `zero_shot_inference.py --decoder-ckpt` 加载，评测 mIoU≈1.0。
 
-正式训练把 `--data-dir` / `--val-dir` 换成 `data/splits/train` / `data/splits/val`，
-输出目录换成 `checkpoints/lora/mask_decoder/<run_id>/`。
+正式训练把 `--data-dir` / `--val-dir` 换成对应来源的 train / val（仅自采集 `data/splits`、公开子集 `data/experiments/foodseg103_mix_42/public` 或混合 `.../mixed`，见根目录 README 与 `docs/experiment-plan.md`），实验输出放 `outputs/matrix/<source>/{decoder,lora}/`，选定后再复制到统一交付路径 `checkpoints/finetuned/mask_decoder.pth` 与 `checkpoints/finetuned/encoder_lora/`。这些权重都被 Git 忽略，需要私下共享。
 
 分工与时间安排见 [`../team-plan.md`](../team-plan.md)。
 
@@ -110,8 +112,46 @@ python model/train_mask_decoder.py --data-dir outputs/smoke_train \
 
 ## 当前状态
 
-- `zero_shot_inference.py`、`quick_demo.py`、`sam_runtime.py`：已实现，尚未在真实数据上批量跑过。
-- `train_mask_decoder.py`：训练循环已实现，合成数据已跑通；尚未在真实 `data/splits` 上训练。
-- `train_lora.py`：只有配置加载、LoRA 注入和 `--check` 自检，训练循环待组员 B 补。
+- `zero_shot_inference.py`、`quick_demo.py`、`sam_runtime.py`：已在真实 `val` / `test` 上跑通；默认忽略面积小于 500 像素的 GT 碎点。
+- `train_mask_decoder.py`：已在真实 `data/splits/train` 上训练，图像特征缓存后只训 mask decoder。
+- `train_lora.py`：训练循环已实现，只训练 image encoder 的 LoRA 参数，adapter 可被推理脚本和网页加载。
 
-真实数据训练完成后，请在本文件登记命令、耗时和指标。
+### 实测结果（首版，仅自采集训练）
+
+下面是首版自采集单集（40 张训练图、355 个有效实例）的结果，保留作历史对照：
+
+```bash
+python model/train_mask_decoder.py --epochs 2 --lr 5e-5 --out outputs/mask_decoder_e2_lr5e5
+```
+
+首版权重备份位置：`checkpoints/finetuned_self_only/mask_decoder.pth`。
+
+```bash
+python model/train_lora.py --data-dir data/splits/train --val-dir data/splits/val \
+  --epochs 2 --lr 1e-4 --out outputs/lora_encoder_e2_lr1e4_enc
+```
+
+首版 LoRA adapter 备份位置：`checkpoints/finetuned_self_only/encoder_lora/`。
+两条分支都只用 `val` 选择 epoch，验证 Dice 在原图尺寸的预测与 GT 上计算。
+
+| 数据 | 方法 | mIoU | Dice | BoundaryF1 |
+|---|---|---:|---:|---:|
+| val (6 张) | 原始 SAM zero-shot | 0.244 | 0.319 | 0.166 |
+| val (6 张) | mask decoder 微调 | 0.284 | 0.376 | 0.131 |
+| val (6 张) | encoder LoRA | 0.356 | 0.440 | 0.203 |
+| val (6 张) | encoder LoRA + mask decoder | **0.399** | **0.507** | 0.143 |
+| test (11 张) | 原始 SAM zero-shot | 0.332 | 0.426 | 0.140 |
+| test (11 张) | mask decoder 微调 | 0.382 | 0.496 | 0.120 |
+| test (11 张) | encoder LoRA | 0.421 | 0.523 | 0.164 |
+| test (11 张) | encoder LoRA + mask decoder | **0.496** | **0.627** | 0.132 |
+
+口径：GT 单点提示（oracle-point），不是自动实例分割；`min_instance_area=500`。
+这些是标注语义复核前的首版结果。组合模型的 mIoU / Dice 最高，但 BoundaryF1 没有超过
+encoder LoRA 单分支；不能写成“所有指标全面提升”。`fish` 在当前自采集没有样本，
+标注修正后需要重新训练并重算全表，不能继续沿用本轮数字。
+
+### 当前统一交付权重（混合训练）
+
+`checkpoints/finetuned/` 现在是“自采集 + FoodSeg103”混合训练按混合 val 选出的组合模型（LoRA + mask decoder）。
+在自采 test 11 张上 mIoU 0.598 / Dice 0.699 / BoundaryF1 0.167，在公开 test 80 张上 0.565 / 0.680 / 0.307；
+完整三来源对比、验证口径与限制见 [`../docs/report/results.md`](../docs/report/results.md)。

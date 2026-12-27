@@ -10,14 +10,16 @@ pip install -r app/requirements.txt
 python app/main.py --checkpoint checkpoints/sam_vit_b_01ec64.pth
 ```
 
+存在 `checkpoints/finetuned/encoder_lora/adapter_config.json` 和
+`checkpoints/finetuned/mask_decoder.pth` 时，默认加载这两个微调权重；没有时回退到原始 SAM。
+
 浏览器访问 <http://localhost:7860>。上传图片后，直接点图中的菜品，或输入 x/y
 坐标后点“分割”。点图会自动把坐标填入 x/y，并返回叠加后的 mask。
 
 可选参数：
 
 ```bash
-python app/main.py --lora-dir checkpoints/lora/encoder/<run_id>
-python app/main.py --decoder-ckpt checkpoints/lora/mask_decoder/<run_id>/mask_decoder.pth
+python app/main.py --lora-dir checkpoints/finetuned/encoder_lora --decoder-ckpt checkpoints/finetuned/mask_decoder.pth
 ```
 
 ## 说明

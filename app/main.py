@@ -110,8 +110,20 @@ def main() -> None:
         default=ROOT / "checkpoints/sam_vit_b_01ec64.pth",
     )
     parser.add_argument("--device", default="cuda")
-    parser.add_argument("--lora-dir", type=Path, help="可选：image encoder LoRA 目录")
-    parser.add_argument("--decoder-ckpt", type=Path, help="可选：mask decoder 权重")
+    default_lora = ROOT / "checkpoints/finetuned/encoder_lora"
+    default_decoder = ROOT / "checkpoints/finetuned/mask_decoder.pth"
+    parser.add_argument(
+        "--lora-dir",
+        type=Path,
+        default=default_lora if (default_lora / "adapter_config.json").is_file() else None,
+        help="可选：image encoder LoRA 目录",
+    )
+    parser.add_argument(
+        "--decoder-ckpt",
+        type=Path,
+        default=default_decoder if default_decoder.is_file() else None,
+        help="可选：mask decoder 权重",
+    )
     parser.add_argument("--host", default="127.0.0.1", help="Docker 里必须传 0.0.0.0")
     parser.add_argument("--port", type=int, default=7860)
     args = parser.parse_args()
@@ -137,6 +149,8 @@ def main() -> None:
     CATEGORIES = load_categories()
     COLOR_BY_ID = {category_id: color for category_id, _, color in CATEGORIES}
     choices = [(f"{name} ({category_id})", category_id) for category_id, name, _ in CATEGORIES]
+    print(f"image encoder LoRA: {args.lora_dir or '原始权重'}")
+    print(f"mask decoder: {args.decoder_ckpt or '原始权重'}")
 
     with gr.Blocks(title="SAM Segmentation Demo") as demo:
         gr.Markdown(

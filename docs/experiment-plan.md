@@ -5,6 +5,7 @@
 - 组别：`val`。
 - 提示：每个 GT 实例做单点提示，点取实例内部距离变换最大处（凹形物体的质心会落到物体外，
   用质心会低估 SAM 能力）；预测掩码归 GT 类别。
+- 小区域：GT 提示与评测统一使用 `min_instance_area=500`，指标 JSON 必须记录该值。
 - 指标：mIoU、mean Dice、mean Boundary F1。
 
 > 本实验是 **oracle-point / prompted segmentation**：提示点来自 GT mask，回答的是
@@ -17,7 +18,7 @@
 
 微调后的复测必须用同一套提示与同一份 `val`，否则两条曲线不可比。
 
-## 实验 2：LoRA 后训练（两条分支并行）
+## 实验 2：后训练（两条分支并行）
 
 同一个基座、同一份 `data/splits/train`，两个人各跑一条线，最后对比：
 
@@ -27,16 +28,72 @@
 | mask decoder 微调 | `model/train_mask_decoder.py` | 组长 | image encoder + prompt encoder，只训 mask decoder |
 
 - 组别：`train` -> `val` 复测。
-- 变量：LoRA rank、冻结点、target_modules、学习率。
+- 两条分支共用数据、提示和 focal + dice loss；mask decoder 分支是全参数更新该模块，不是 LoRA。
+- 变量：LoRA rank、冻结点、target_modules、学习率。首版两条分支均训练 2 epoch，学习率分别为
+  `1e-4` 与 `5e-5`，不能写成“所有超参数完全相同”。
+- 仅根据 `val` 选择 epoch；验证 Dice 在原图尺寸上计算。`test` 已用于首版工程验证，后续不得根据它调参。
 - 结论不预设；微调不涨也允许写进报告。
 
 ## 实验 3：失败案例定性
 
 按四个错误模式分组：小目标、遮挡/重叠、低对比度/反光、细长/透明。每类挑 3-5 张可视化，形成失败案例图鉴。
 
+## 实验 4：公开集与三来源对比
+
+### 固定公开子集
+
+- 从 FoodSeg103 官方训练集抽 80 张 train + 20 张 val，从官方 validation 抽 80 张 test。
+- 固定随机种子 `42`，按 `fish_fraction=0.2` 分层抽样（每个 split 中约 20% 图片含鱼），保证鱼类别有覆盖。
+- 抽样脚本 `scripts/prepare_mixed_experiment.py`，清单见 `data/manifests/foodseg103_mix_42.json`。
+- 生成的目录在 `data/experiments/foodseg103_mix_42/`，已被 Git 忽略，不进仓库；其他人运行同一脚本并放入完整 FoodSeg103 后可得到同一份清单。
+
+类别覆盖（按 mask 像素实际出现统计，1 meat / 2 fish / 3 vegetable / 4 rice / 5 other）：
+
+| split | 图片 | meat | fish | vegetable | rice | other |
+|---|---:|---:|---:|---:|---:|---:|
+| public/train | 80 | 27 | 16 | 51 | 9 | 67 |
+| public/val | 20 | 9 | 4 | 15 | 2 | 12 |
+| public/test | 80 | 41 | 16 | 65 | 6 | 62 |
+
+### 三种训练来源
+
+| 来源 | train | val |
+|---|---|---|
+| 仅自采集 | `data/splits/train`（40 张，无鱼） | `data/splits/val`（6 张） |
+| 仅公开 | `public/train`（80 张） | `public/val`（20 张） |
+| 混合 | `mixed/train` = 公开 train + 自采 train（120 张） | `mixed/val` = 公开 val + 自采 val（26 张） |
+
+每个来源都比较 4 种模型配置：原始 SAM（raw）、只微调 mask decoder、只训练 image encoder LoRA、两条分支组合（both，同一来源的 LoRA + decoder 权重同时加载）。训练超参与实验 2 相同（decoder `lr=5e-5`，LoRA `lr=1e-4`，2 epoch，seed 42，`min_instance_area=500`）。
+
+### 选择与报告规则
+
+- 每个微调模型只按各自来源的 `val` 选择 checkpoint；`self test` 与 `public test` 不参与任何调参。
+- 最终同时报告两个测试集：自采 test（11 张）看真实食堂场景，公开 test（80 张）看公开数据分布。
+- 混合训练的模型同样在自采 test 与公开 test 上分别评估，用来判断公开数据是否帮助食堂场景、以及自采数据是否拖累公开场景。
+- 提示协议不变：仍是 GT 单点提示（oracle-point），不是自动发现目标，也不是自动分类。自动 mask / 网格点实验与主表分开报告。
+
+### 复现命令
+
+```powershell
+# 1. 生成固定公开子集与混合目录（不进 Git）
+python scripts\prepare_mixed_experiment.py
+
+# 2. 训练：对 public、mixed 各跑一次 decoder 和 LoRA（self 同理，--data-dir 换 data\splits）
+python model\train_mask_decoder.py --data-dir data/experiments/foodseg103_mix_42/public/train --val-dir data/experiments/foodseg103_mix_42/public/val --out outputs/matrix/public/decoder --epochs 2 --lr 5e-5
+python model\train_lora.py --data-dir data/experiments/foodseg103_mix_42/public/train --val-dir data/experiments/foodseg103_mix_42/public/val --out outputs/matrix/public/lora --epochs 2 --lr 1e-4
+
+# 3. 统一推理 + 评测，生成 outputs/matrix 下的 metrics.json
+python scripts\run_matrix_inference.py
+
+# 4. 汇总对比表
+python scripts\summarize_matrix.py --out outputs/matrix/summary.md
+```
+
+结果见 [`docs/report/results.md`](./report/results.md)。
+
 ## 对比表
 
-由 `scripts/run_ablation.py` 从多份 metrics JSON 生成，按 mIoU 排序。
+自采集首版对比表由 `scripts/run_ablation.py` 从多份 metrics JSON 生成；三来源矩阵由 `scripts/summarize_matrix.py` 生成。单份表格都是按 mIoU 排序或按来源分组，不能只挑最好的一行写结论。
 
 ```bash
 python scripts/run_ablation.py --metrics outputs/zero_shot_metrics.json outputs/finetuned_metrics.json outputs/mask_decoder_v1_metrics.json --out outputs/ablation_table.md

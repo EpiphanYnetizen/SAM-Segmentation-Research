@@ -31,6 +31,22 @@ def test_instance_prompts_ignores_background_and_ignore() -> None:
     assert instance_prompts(gt) == []
 
 
+def test_instance_prompts_filters_small_components() -> None:
+    gt = np.zeros((20, 20), dtype=np.uint8)
+    gt[0, 0] = 1
+    gt[3:8, 3:8] = 1
+
+    prompts = instance_prompts(gt, min_area=5)
+
+    assert len(prompts) == 1
+    label, point, box, _instance = prompts[0]
+    assert label == 1
+    x, y = point
+    assert gt[y, x] == 1
+    x1, y1, x2, y2 = box
+    assert x1 <= x <= x2 and y1 <= y <= y2
+
+
 def _write_pair(root: Path, name: str) -> None:
     (root / "images").mkdir(parents=True, exist_ok=True)
     (root / "masks").mkdir(parents=True, exist_ok=True)
