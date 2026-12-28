@@ -38,6 +38,7 @@
 | `scripts/prepare_mixed_experiment.py` | 固定抽取 FoodSeg103 子集（80/20/80，seed 42），并生成 `public` / `mixed` 实验目录（不进 Git） |
 | `scripts/run_matrix_inference.py` | 对 raw / decoder / lora / both 四种配置统一跑 val 与两个 test 的推理和评估 |
 | `scripts/summarize_matrix.py` | 汇总 `outputs/matrix` 下所有 `metrics.json`，生成三来源对比表 |
+| `scripts/render_failure_cases.py` | 按 mIoU 初筛低分图片，生成原图 / GT / 预测并排图和人工复核清单 |
 | `scripts/convert_masks.py` | 将其他工具导出的 PNG mask 规整为 0..5 类别（Label Studio 流程不需要） |
 | `model/zero_shot_inference.py` | 加载 SAM 按 GT 单点提示推理（oracle-point，不是自动实例分割）；`--lora-dir` / `--decoder-ckpt` 可评测两条微调分支 |
 | `evaluation/evaluate.py` | 对齐 GT 与预测 mask，输出 mIoU / Dice / 边界 F1 |
@@ -98,10 +99,17 @@ python model\zero_shot_inference.py --data-dir data\splits\val --lora-dir checkp
 # 汇总对比表
 python scripts\run_ablation.py --metrics outputs\zero_shot_metrics.json outputs\finetuned_metrics.json --out outputs\ablation_table.md
 
-# 三来源对比实验：生成固定公开子集 → 训练 → 统一推理评估 → 汇总
+# 三来源对比：准备数据 → 按 docs/experiment-plan.md 完成 6 组训练 → 推理评估
 python scripts\prepare_mixed_experiment.py
 python scripts\run_matrix_inference.py
 python scripts\summarize_matrix.py --out outputs\matrix\summary.md
+
+# 只重算已有预测的指标；同时生成 per_class.md
+python scripts\run_matrix_inference.py --evaluate-only
+python scripts\summarize_matrix.py --out outputs\matrix\summary.md
+
+# 失败案例候选图（图片不进 Git，人工复核后再写入报告）
+python scripts\render_failure_cases.py --gt data\splits\test --pred outputs\matrix\mixed\both\self_test\preds --out outputs\failure_cases\mixed_both_self_test --limit 6
 ```
 
 ## 硬节点
@@ -127,7 +135,8 @@ python scripts\summarize_matrix.py --out outputs\matrix\summary.md
 - [x] 组长：实现并跑通 `train_mask_decoder.py` 真实数据训练
 - [x] 三人：完成首版 `zero-shot vs fine-tuned` 对比表（标注复核前仅作初步结果）
 - [x] 三人：完成 FoodSeg103 公开集实验与三来源对比（固定 80/20/80 子集，结果见 `docs/report/results.md`）
-- [ ] 三人：补充失败案例图鉴、各类别指标与自动 mask / 网格点补充实验
+- [x] 三人：完成各类别指标与失败案例候选图（图鉴待人工确认）
+- [ ] 三人：人工确认失败案例图鉴，补自动 mask / 网格点补充实验
 - [ ] 最终报告 + 答辩演示
 
 ## 当前结果边界
@@ -136,6 +145,7 @@ python scripts\summarize_matrix.py --out outputs\matrix\summary.md
 - 早期图片按可见食材实例拆分标注，Label Studio task 46–59 的标注粒度明显不同，必须人工统一复核。
 - 面积小于 500 像素的 GT 连通域不参与提示和评测；这只是统一实验口径，不会修复错误类别或错误轮廓。
 - 三来源对比结果见 [`docs/report/results.md`](./docs/report/results.md)：公开 test 上最好的是仅公开训练的 LoRA + decoder（mIoU 0.591 / Dice 0.695）；自采 test 上最高是混合训练的 LoRA + decoder（0.598 / 0.699，仅 11 张，波动大）。自采标注尚未完成语义复核，仍属初步结果。
+- 类别拆分显示公开 test 的总体提升主要来自 vegetable 和 other，meat / fish / rice 未同步提升；不能把总体提升写成所有类别都提升。
 - 当前评测是 **GT 点提示分割**，不是自动发现所有食物，也不是自动分类；失败案例图鉴与自动模式实验仍未完成。
 - 公开子集清单见 `data/manifests/foodseg103_mix_42.json`；`data/experiments/` 与 `outputs/` 均不进 Git，换机器需重跑 `prepare_mixed_experiment.py` 与训练/评估命令。
 

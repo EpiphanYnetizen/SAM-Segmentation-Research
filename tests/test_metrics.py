@@ -37,3 +37,20 @@ def test_filter_small_components_preserves_large_instances_and_ignore():
 def test_filter_small_components_rejects_invalid_area():
     with np.testing.assert_raises(ValueError):
         metrics.filter_small_components(np.zeros((4, 4), dtype=np.uint8), 0)
+
+
+def test_per_class_metrics_only_include_classes_present_in_gt():
+    gt = np.zeros((12, 12), dtype=np.uint8)
+    gt[1:5, 1:5] = 1
+    gt[7:10, 7:10] = 3
+    pred = gt.copy()
+    pred[1, 1] = 0
+
+    result = metrics.compute_per_class_metrics(pred, gt)
+
+    assert set(result) == {1, 3}
+    assert result[1]["mIoU"] < 1
+    assert result[3]["mIoU"] > 0.999
+    assert metrics.compute_metrics(pred, gt)["meanDice"] == np.mean(
+        [result[1]["meanDice"], result[3]["meanDice"]]
+    )

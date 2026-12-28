@@ -53,6 +53,7 @@ python model/train_lora.py --check
 
 训练循环已实现：从 `data/splits/train` 读图，只给 `image_encoder` 的注意力层挂 LoRA，
 冻结 prompt encoder 与 mask decoder；loss 用 focal + dice，保存 PEFT adapter。
+实际每张图将其所有实例的 loss 取平均后更新一次，当前没有梯度累积。
 
 ```bash
 python model/train_lora.py --data-dir data/splits/train --val-dir data/splits/val \
@@ -88,6 +89,7 @@ python model/train_mask_decoder.py --config model/config/mask_decoder.yaml
 
 训练循环已实现：冻结 `image_encoder` 与 `prompt_encoder`，只更新 `mask_decoder`；
 loss 为 focal + dice；checkpoint 保存为 `{"model": state_dict}`。
+实际每个实例前向后更新一次，不使用配置里未实现的 batch size 参数。
 
 合成数据 smoke test（不依赖组员 A）：
 

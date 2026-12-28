@@ -12,9 +12,9 @@ import numpy as np
 from PIL import Image
 
 try:
-    from .metrics import compute_metrics, filter_small_components
+    from .metrics import compute_per_class_metrics, filter_small_components, mean_metrics
 except ImportError:
-    from metrics import compute_metrics, filter_small_components
+    from metrics import compute_per_class_metrics, filter_small_components, mean_metrics
 
 
 def find_masks(root: Path, role: str) -> dict[str, Path]:
@@ -79,6 +79,7 @@ def main() -> None:
         )
 
     per_image = {}
+    class_rows: dict[int, list[dict[str, float]]] = {}
     for name in common:
         gt = np.asarray(Image.open(gt_map[name]).convert("L"), dtype=np.uint8)
         pred = np.asarray(Image.open(pred_map[name]).convert("L"), dtype=np.uint8)
@@ -87,7 +88,10 @@ def main() -> None:
                 f"{name}: GT 与预测尺寸不一致 {gt.shape} vs {pred.shape}"
             )
         gt = filter_small_components(gt, args.min_instance_area)
-        per_image[name] = compute_metrics(pred, gt)
+        class_metrics = compute_per_class_metrics(pred, gt)
+        per_image[name] = mean_metrics(list(class_metrics.values()))
+        for label, values in class_metrics.items():
+            class_rows.setdefault(label, []).append(values)
 
     agg: dict[str, float] = {}
     if common:
@@ -101,6 +105,10 @@ def main() -> None:
         "min_instance_area": args.min_instance_area,
         "extra_predictions": len(extra),
         "per_image": per_image,
+        "per_class": {
+            str(label): {"n": len(rows), **mean_metrics(rows)}
+            for label, rows in sorted(class_rows.items())
+        },
     }
     args.out.parent.mkdir(parents=True, exist_ok=True)
     args.out.write_text(json.dumps(payload, ensure_ascii=False, indent=2), encoding="utf-8")

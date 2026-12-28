@@ -9,7 +9,7 @@ seed: 42
 
 training:
   epochs: 2
-  batch_size: 1
+  # 实际更新节奏：每个实例前向后更新一次。
   learning_rate: 5.0e-5
   min_instance_area: 500
   freeze: [image_encoder, prompt_encoder]

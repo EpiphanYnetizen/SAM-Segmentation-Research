@@ -58,6 +58,32 @@ def dice(pred: np.ndarray, gt: np.ndarray, eps: float = 1e-7) -> float:
     return float(2 * inter / (pred.sum() + gt.sum() + eps))
 
 
+def mean_metrics(rows: list[dict[str, float]]) -> dict[str, float]:
+    keys = ("mIoU", "meanDice", "meanBoundaryF1")
+    if not rows:
+        return {key: 0.0 for key in keys}
+    return {key: float(np.mean([row[key] for row in rows])) for key in keys}
+
+
+def compute_per_class_metrics(
+    pred: np.ndarray,
+    gt: np.ndarray,
+    ignore_labels: tuple[int, ...] = (0, 255),
+) -> dict[int, dict[str, float]]:
+    """只统计 GT 中实际出现的类别，返回每类三项指标。"""
+    ignore = set(ignore_labels)
+    result = {}
+    for label in sorted({int(x) for x in np.unique(gt) if x not in ignore}):
+        pred_b = (pred == label).astype(bool)
+        gt_b = (gt == label).astype(bool)
+        result[label] = {
+            "mIoU": iou(pred_b, gt_b),
+            "meanDice": dice(pred_b, gt_b),
+            "meanBoundaryF1": boundary_f1(pred_b, gt_b),
+        }
+    return result
+
+
 def compute_metrics(
     pred: np.ndarray,
     gt: np.ndarray,
@@ -68,21 +94,6 @@ def compute_metrics(
     默认忽略 0（背景）和 255（ignore）。如果要只报 1-4 类、把 other 单列，
     评分口径应在报告阶段另作拆分，这里不做隐藏魔法。
     """
-    ignore = set(ignore_labels)
-    labels = sorted({int(x) for x in np.unique(gt) if x not in ignore})
-    if not labels:
-        return {"mIoU": 0.0, "meanDice": 0.0, "meanBoundaryF1": 0.0}
-
-    ious, dices, bf1s = [], [], []
-    for lab in labels:
-        pred_b = (pred == lab).astype(bool)
-        gt_b = (gt == lab).astype(bool)
-        ious.append(iou(pred_b, gt_b))
-        dices.append(dice(pred_b, gt_b))
-        bf1s.append(boundary_f1(pred_b, gt_b))
-
-    return {
-        "mIoU": float(np.mean(ious)),
-        "meanDice": float(np.mean(dices)),
-        "meanBoundaryF1": float(np.mean(bf1s)),
-    }
+    return mean_metrics(
+        list(compute_per_class_metrics(pred, gt, ignore_labels).values())
+    )

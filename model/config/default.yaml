@@ -15,8 +15,7 @@ lora:
 
 training:
   epochs: 2
-  batch_size: 1
-  grad_accum: 4
+  # 实际更新节奏：每张图的实例 loss 取平均后更新一次，没有梯度累积。
   learning_rate: 1.0e-4
   min_instance_area: 500
   seed: 42

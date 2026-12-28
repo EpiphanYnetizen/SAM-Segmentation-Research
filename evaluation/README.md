@@ -1,6 +1,6 @@
 # 评测（组员 A · 曹庆科）
 
-本模块负责对齐 GT 与预测 mask，计算 mIoU、mean Dice、mean Boundary F1。
+本模块负责对齐 GT 与预测 mask，计算 mIoU、mean Dice、mean Boundary F1，并按类别拆分。
 指标全部由 `metrics.py` 使用 NumPy 与 SciPy 自行实现，报告可解释具体公式。
 
 ## 产出与消费关系
@@ -38,9 +38,33 @@ python evaluation/evaluate.py --gt data/splits/val --pred outputs/zero_shot --ou
   "summary": { "mIoU": 0.0, "meanDice": 0.0, "meanBoundaryF1": 0.0 },
   "min_instance_area": 500,
   "extra_predictions": 0,
-  "per_image": { "img_001": { "mIoU": 0.0, "meanDice": 0.0, "meanBoundaryF1": 0.0 } }
+  "per_image": { "img_001": { "mIoU": 0.0, "meanDice": 0.0, "meanBoundaryF1": 0.0 } },
+  "per_class": { "1": { "n": 20, "mIoU": 0.0, "meanDice": 0.0, "meanBoundaryF1": 0.0 } }
 }
 ```
+
+`per_class` 的 `n` 是 GT 中实际含该类别的图片数；只在含该类的图片上计算后取平均，
+缺失类别不记 0 分。`summary` 仍沿用原来的“先按图片算类别均值，再对图片取平均”，
+不会变成像素数加权。已有预测可用下面命令只重算指标，不必重跑推理：
+
+```bash
+python scripts/run_matrix_inference.py --evaluate-only
+python scripts/summarize_matrix.py --out outputs/matrix/summary.md
+```
+
+第二份命令同时生成 `outputs/matrix/per_class.md`。这里的类别是提示点所属 GT 实例的类别，
+不是 SAM 自动分类的结果。
+
+## 失败案例候选
+
+`scripts/render_failure_cases.py` 按 mIoU 从低到高生成原图、GT、预测并排图和复核清单：
+
+```bash
+python scripts/render_failure_cases.py --gt data/splits/test --pred outputs/matrix/mixed/both/self_test/preds --out outputs/failure_cases/mixed_both_self_test --limit 6
+```
+
+脚本只负责初筛，不能自动判断错误类型，也不能判断 GT 是否标错。人工看图后，
+才能把候选归入小目标、遮挡 / 重叠、低对比度 / 反光、细长 / 透明四类。
 
 ## 交付物
 
@@ -52,4 +76,4 @@ python evaluation/evaluate.py --gt data/splits/val --pred outputs/zero_shot --ou
 
 `compute_metrics` 默认忽略 `0`（背景）与 `255`（ignore），对其余前景类的三项指标取算术平均。
 
-当前 summary 包含 `other`（id=5）。如报告口径为「主指标只报 1-4 类，`other` 单列」，需在结果阶段按类拆分，脚本不默认执行该筛选。
+当前 summary 和 per-class 结果都包含 `other`（id=5）。

@@ -87,8 +87,14 @@ python scripts\run_matrix_inference.py
 
 # 4. 汇总对比表
 python scripts\summarize_matrix.py --out outputs/matrix/summary.md
+
+# 5. 只重算已有预测的类别指标；生成失败案例候选图
+python scripts\run_matrix_inference.py --evaluate-only
+python scripts\summarize_matrix.py --out outputs/matrix/summary.md
+python scripts\render_failure_cases.py --gt data\splits\test --pred outputs\matrix\mixed\both\self_test\preds --out outputs\failure_cases\mixed_both_self_test --limit 6
 ```
 
+汇总会同时生成 `per_class.md`；失败案例脚本只做低分初筛，错误类型与 GT 正确性必须人工看图确认。
 结果见 [`docs/report/results.md`](./report/results.md)。
 
 ## 对比表

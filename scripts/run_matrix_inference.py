@@ -38,6 +38,7 @@ def main() -> None:
     parser.add_argument("--sources", nargs="+", default=["raw", "self", "public", "mixed"])
     parser.add_argument("--configs", nargs="+", default=["decoder", "lora", "both"])
     parser.add_argument("--splits", nargs="+", default=["val", "self_test", "public_test"])
+    parser.add_argument("--evaluate-only", action="store_true", help="不重跑推理，只重新计算已有预测的指标")
     args = parser.parse_args()
 
     python = sys.executable
@@ -64,7 +65,11 @@ def main() -> None:
                 )
                 pred_dir = out_root / "preds"
                 metrics_path = out_root / "metrics.json"
-                if metrics_path.is_file() and len(list(pred_dir.glob("*.png"))) > 0:
+                if (
+                    not args.evaluate_only
+                    and metrics_path.is_file()
+                    and len(list(pred_dir.glob("*.png"))) > 0
+                ):
                     print(f"跳过已完成: {metrics_path}", flush=True)
                     continue
                 out_root.mkdir(parents=True, exist_ok=True)
@@ -88,7 +93,8 @@ def main() -> None:
                         "--decoder-ckpt",
                         str(args.matrix_dir / source / "decoder" / "mask_decoder.pth"),
                     ]
-                run(infer_cmd)
+                if not args.evaluate_only:
+                    run(infer_cmd)
                 run(
                     [
                         python,
