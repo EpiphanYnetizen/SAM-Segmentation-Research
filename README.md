@@ -41,6 +41,7 @@
 | `scripts/render_failure_cases.py` | 按 mIoU 初筛低分图片，生成原图 / GT / 预测并排图和人工复核清单 |
 | `scripts/convert_masks.py` | 将其他工具导出的 PNG mask 规整为 0..5 类别（Label Studio 流程不需要） |
 | `model/zero_shot_inference.py` | 加载 SAM 按 GT 单点提示推理（oracle-point，不是自动实例分割）；`--lora-dir` / `--decoder-ckpt` 可评测两条微调分支 |
+| `model/automatic_inference.py` | 原始 SAM 固定网格点自动实例分割；配合 `evaluation/evaluate_automatic.py` 单独评估实例覆盖 |
 | `evaluation/evaluate.py` | 对齐 GT 与预测 mask，输出 mIoU / Dice / 边界 F1 |
 | `scripts/run_ablation.py` | 汇总多份评测结果，生成 Markdown 对比表 |
 | `model/quick_demo.py` | 不依赖标注，单图验证权重与显卡（点提示或自动模式） |
@@ -104,6 +105,13 @@ python scripts\prepare_mixed_experiment.py
 python scripts\run_matrix_inference.py
 python scripts\summarize_matrix.py --out outputs\matrix\summary.md
 
+# GT 或权重已更新时，强制重跑旧输出，不要复用旧预测
+python scripts\run_matrix_inference.py --sources self mixed --force
+
+# 固定 16x16 网格点自动分割补充实验
+python model\automatic_inference.py --data-dir data\splits\test --out outputs\automatic\self_test\preds
+python evaluation\evaluate_automatic.py --gt data\splits\test --pred outputs\automatic\self_test\preds --out outputs\automatic\self_test\metrics.json
+
 # 只重算已有预测的指标；同时生成 per_class.md
 python scripts\run_matrix_inference.py --evaluate-only
 python scripts\summarize_matrix.py --out outputs\matrix\summary.md
@@ -129,24 +137,32 @@ python scripts\render_failure_cases.py --gt data\splits\test --pred outputs\matr
 - [x] 开题 PPT（3 页）+ 视频（3 分钟）
 - [x] 数据工具链（JSON 转 mask → 校验 → 7:1:2 划分）
 - [x] zero-shot 推理脚本与评测指标
-- [ ] 组员 A：复核现有 57 张标注并补充鱼类样本，按测试集隔离规则更新数据划分
+- [x] 三人：返修 13 张自采标注（train 4 / val 3 / test 6），保持原 split 不变；鱼类由公开集补足
 - [x] 组员 B：实现 `train_lora.py`，产出 encoder LoRA
 - [x] 组长：接入 Gradio 点提示演示
 - [x] 组长：实现并跑通 `train_mask_decoder.py` 真实数据训练
 - [x] 三人：完成首版 `zero-shot vs fine-tuned` 对比表（标注复核前仅作初步结果）
 - [x] 三人：完成 FoodSeg103 公开集实验与三来源对比（固定 80/20/80 子集，结果见 `docs/report/results.md`）
 - [x] 三人：完成各类别指标与失败案例候选图（图鉴待人工确认）
-- [ ] 三人：人工确认失败案例图鉴，补自动 mask / 网格点补充实验
-- [ ] 最终报告 + 答辩演示
+- [x] 三人：完成固定 16×16 网格点自动分割补充实验及实例覆盖指标
+- [x] 组长：按最新课程说明完成 CVPR 2026 英文初版报告（LaTeX 源文件见 `paper/`）
+- [ ] 三人：人工确认返修后的失败案例图鉴，完成答辩演示
+- [ ] 组长：复核英文初稿的图表与引用，完成最终版 PDF
 
 ## 当前结果边界
 
 - 自采集现有 57 张图；`fish` 类别为 0 张。公开子集已按约 20% 含鱼分层抽取，鱼类别只在公开数据上被训练/评估，自采鱼类性能未知。
-- 早期图片按可见食材实例拆分标注，Label Studio task 46–59 的标注粒度明显不同，必须人工统一复核。
+- 已按统一食材级口径返修 13 张自采图；`137a885a`、`0bbbcd82` 两张粗标图因自动重写风险较高而保留，
+  限制与备份见 `docs/annotation-fixes.md`。
 - 面积小于 500 像素的 GT 连通域不参与提示和评测；这只是统一实验口径，不会修复错误类别或错误轮廓。
-- 三来源对比结果见 [`docs/report/results.md`](./docs/report/results.md)：公开 test 上最好的是仅公开训练的 LoRA + decoder（mIoU 0.591 / Dice 0.695）；自采 test 上最高是混合训练的 LoRA + decoder（0.598 / 0.699，仅 11 张，波动大）。自采标注尚未完成语义复核，仍属初步结果。
+- 返修后已完成重训与复评，三来源结果见 [`docs/report/results.md`](./docs/report/results.md)：公开 test 上最好的是
+  仅公开训练的 LoRA + decoder（mIoU 0.591 / Dice 0.695）；自采 test 上最高是混合训练的
+  LoRA + decoder（0.595 / 0.692，仅 11 张，波动大）。旧矩阵保存在本地
+  `outputs/archive/pre_annotation_fix/matrix/`，新旧 GT 不同，不直接比较差值。
 - 类别拆分显示公开 test 的总体提升主要来自 vegetable 和 other，meat / fish / rice 未同步提升；不能把总体提升写成所有类别都提升。
-- 当前评测是 **GT 点提示分割**，不是自动发现所有食物，也不是自动分类；失败案例图鉴与自动模式实验仍未完成。
+- 主评测是 **GT 点提示分割**，不是自动分类；补充的固定网格点实验已完成，自采 / 公开 test 的
+  Recall@IoU 0.5 分别为 0.228 / 0.464，说明自动发现食材仍困难。返修后的失败案例候选已重新生成，
+  具体归因仍需逐张人工确认。
 - 公开子集清单见 `data/manifests/foodseg103_mix_42.json`；`data/experiments/` 与 `outputs/` 均不进 Git，换机器需重跑 `prepare_mixed_experiment.py` 与训练/评估命令。
 
 ## 环境准备
@@ -190,6 +206,12 @@ python -c "import torch, segment_anything; print(torch.__version__, torch.cuda.i
 - `evaluation/`：只消费 GT 和预测 mask，产出 metrics JSON。
 - `app/`：只读模型推理接口和 `outputs/`，不训练、不评测。
 - `scripts/`：共享编排脚本，输入输出用 CLI 参数显式声明。
+- `docker/`：可选部署文件，不参与训练主流程。
+- `docs/`：课程要求、数据协议、实验计划、UI 设计与报告分章。
+- `paper/`：课程要求的 CVPR 2026 全英文初版报告、参考文献与论文图生成脚本。
+- `tests/`：自动测试，检查数据工具、指标、训练和推理接口。
+- `outputs/`：本地预测、指标、日志和归档，除说明文件外不进 Git；目录总览见 [`outputs/README.md`](./outputs/README.md)。
+- `checkpoints/`：本地模型权重，不进 Git。
 
 ## 文档地图
 
@@ -202,17 +224,18 @@ python -c "import torch, segment_anything; print(torch.__version__, torch.cuda.i
 | [`app/README.md`](./app/README.md) | Gradio 最小演示启动 | 组长 |
 | [`docs/app-design.md`](./docs/app-design.md) | UI/API/Docker 设计 | 组长 |
 | [`docs/report/`](./docs/report) | 最终报告分章草稿 | 全员写，组长串稿 |
+| [`paper/`](./paper) | CVPR 2026 英文初版报告与 26 篇参考文献 | 组长 |
 
 ## 报告分章
 
 | 章节 | 文件 | 负责人 |
 |---|---|---|
 | 1 背景与问题定义 | [`docs/report/background.md`](./docs/report/background.md) | 组长 |
-| 2 数据来源与预处理 | 待建 `docs/report/data.md` | 组员 A |
+| 2 数据来源与预处理 | [`docs/report/data.md`](./docs/report/data.md) | 组员 A |
 | 3 方法与改进 | [`docs/report/method.md`](./docs/report/method.md) | 组员 B + 组长 |
-| 4 实验设计与指标 | 待建 `docs/report/experiments.md` | 组长 |
+| 4 实验设计与指标 | [`docs/report/experiments.md`](./docs/report/experiments.md) | 组长 |
 | 5 结果与失败案例 | [`docs/report/results.md`](./docs/report/results.md) | 组员 A |
-| 6 讨论与结论 | 待建 `docs/report/discussion.md` | 组长 |
+| 6 讨论与结论 | [`docs/report/discussion.md`](./docs/report/discussion.md) | 组长 |
 
 ## 技术栈
 

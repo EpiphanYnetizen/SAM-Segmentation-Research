@@ -1,0 +1,282 @@
+% CVPR 2026 Paper Template; see https://github.com/cvpr-org/author-kit
+\documentclass[10pt,twocolumn,letterpaper]{article}
+
+% Camera-ready layout with page numbers, used for a course report rather than blind review.
+\usepackage[pagenumbers]{cvpr}
+\input{preamble}
+
+\definecolor{cvprblue}{rgb}{0.21,0.49,0.74}
+\usepackage[breaklinks,colorlinks,allcolors=cvprblue]{hyperref}
+
+\def\paperID{2}
+\def\confName{CVPR}
+\def\confYear{2026}
+
+\title{Does Segment Anything Work on Canteen Food?\\
+Dual-Branch Adaptation and Failure Analysis on Public and Self-Collected Data}
+
+\author{Wenzhe Huang, Qingke Cao, and Hanran Ge\\
+South China Normal University\\
+{\tt\small \url{https://github.com/EpiphanYnetizen/SAM-Segmentation-Research}}}
+
+\begin{document}
+\maketitle
+
+\begin{abstract}
+Segment Anything (SAM) provides a strong promptable segmentation prior, but its behavior on mixed canteen ingredients is not well characterized by generic benchmarks. This report studies SAM ViT-B on a fixed FoodSeg103 subset and 57 self-collected daily food images with five foreground categories. We separate two questions that are often conflated: segmentation when a target point is known, and automatic discovery of food instances without ground-truth prompts. For the first question, we compare the frozen SAM baseline with image-encoder LoRA, full mask-decoder fine-tuning, and their independently trained combination under a matched oracle-point protocol. For the second, we evaluate class-agnostic coverage from a fixed $16\times16$ point grid. On the self-collected test set, mixed-data LoRA+decoder improves mIoU from 0.348 to 0.595 and Dice from 0.442 to 0.692; on the public test set, public-only LoRA+decoder reaches 0.591 mIoU and 0.695 Dice. These gains are not uniform: Boundary F1 and several categories do not improve together, and automatic Recall@IoU0.5 is only 0.228 on self-collected data. The results support promptable adaptation but reject the claim that SAM reliably finds and segments every canteen ingredient without additional detection or classification.
+\end{abstract}
+
+\section{Introduction}
+\label{sec:intro}
+Promptable segmentation changes the input specification from a fixed semantic label space to spatial prompts such as points, boxes, and masks. SAM~\cite{kirillov2023segment} demonstrated that large-scale mask supervision can produce a general model for this task. Nevertheless, a general segmentation prior does not guarantee correct behavior in a specific daily setting. Canteen images contain touching ingredients, small pieces, similar colors, occlusion, containers, and mixed dishes whose boundaries are ambiguous even to human annotators. The course question, ``Does Segment Anything work on all cases?'', therefore requires both quantitative comparisons and a precise statement of the prompt protocol.
+
+We investigate canteen food using two data sources. FoodSeg103~\cite{wu2021foodseg103} provides public ingredient-level annotations, while our self-collected set records ordinary canteen and daily meal photographs. We define five foreground categories: meat, fish, vegetable, rice, and other. The central task is not merely to cut out an arbitrary region. Given a point on an annotated ingredient instance, the model should recover its visible mask and retain the ingredient label associated with that instance. We call this setting \emph{oracle-point segmentation}, because the point is derived from ground truth (GT). It deliberately isolates mask quality from target discovery.
+
+Our preliminary observation is that raw SAM can segment isolated regions but is unreliable when a point corresponds to one ingredient within a mixed dish. Moreover, SAM's automatic masks do not carry our semantic labels. Consequently, a successful point-prompt result cannot be interpreted as a system that automatically finds and recognizes every ingredient. We report a separate fixed-grid experiment to measure this distinction rather than hiding it behind the main segmentation score.
+
+To study adaptation, we use two independent post-training branches. The first inserts low-rank adaptation (LoRA)~\cite{hu2022lora} into the SAM image encoder; the second updates the original mask-decoder parameters while freezing the image and prompt encoders. Both branches use the same data splits, oracle points, and focal-plus-Dice objective. A third adapted configuration loads the independently selected weights from both branches. We compare self-collected, public, and mixed training sources on both test distributions.
+
+Our contributions are as follows:
+\begin{itemize}
+  \item We build a small self-collected canteen dataset of 57 images and align it with a reproducible FoodSeg103 subset through an explicit five-category mapping. The data protocol includes connected-component filtering, annotation checks, and documented correction of 13 self-collected masks.
+  \item We conduct a controlled comparison of raw SAM, encoder LoRA, mask-decoder fine-tuning, and their combination under an oracle-point protocol. The study varies three training sources and reports region, boundary, and per-class metrics instead of only one aggregate score.
+  \item We quantify the gap between prompted segmentation and automatic discovery using a $16\times16$ grid. We also release qualitative comparisons and identify where improvements fail to transfer across categories and domains.
+\end{itemize}
+
+\section{Related Work}
+\label{sec:related}
+\subsection{Promptable and general-purpose segmentation}
+SAM~\cite{kirillov2023segment} combines a ViT image encoder, a prompt encoder, and a lightweight mask decoder trained on SA-1B. SAM 2~\cite{ravi2025sam2} extends this direction to images and videos with memory-based propagation. Several works address fidelity or efficiency: HQ-SAM~\cite{ke2023hqsam} improves high-quality mask prediction, and MobileSAM~\cite{zhang2023mobilesam} distills the image encoder for faster deployment. SEEM~\cite{zou2023seem} unifies multiple prompt types, while Semantic-SAM~\cite{li2024semanticsam} studies segmentation and recognition at multiple granularities. Grounding DINO~\cite{liu2024groundingdino} provides open-set detection that can supply boxes to a segmentation model. These approaches motivate automatic pipelines, but they do not make our GT-point protocol equivalent to open-vocabulary discovery. SAM-Adapter~\cite{chen2023samadapter} is particularly relevant because it targets scenarios where SAM underperforms; our work instead compares two specific trainable branches on daily food data.
+
+\subsection{Segmentation architectures}
+Classical and transformer-based segmentation models provide useful context for our baseline choice. U-Net~\cite{ronneberger2015unet} established the encoder-decoder design with skip connections, and DeepLabv3+~\cite{chen2018deeplabv3plus} combines atrous separable convolution with an encoder-decoder. Mask R-CNN~\cite{he2017maskrcnn} couples detection and instance masks, whereas DETR~\cite{carion2020detr} formulates detection as set prediction. MaskFormer~\cite{cheng2021maskformer} and Mask2Former~\cite{cheng2022mask2former} unify segmentation through mask classification, and SegFormer~\cite{xie2021segformer} offers a hierarchical transformer design without positional encodings. These are important alternative segmentation families, but we do not train them in this project and therefore do not fabricate cross-model scores. Our numerical baseline is the same frozen SAM ViT-B used by both adaptation branches, which provides a controlled before-versus-after comparison.
+
+\subsection{Parameter-efficient adaptation and mask objectives}
+Adapter tuning~\cite{houlsby2019adapters} reduces the number of task-specific parameters. LoRA~\cite{hu2022lora} represents a weight update with a low-rank matrix product, and QLoRA~\cite{dettmers2023qlora} combines low-rank adaptation with quantization. We apply non-quantized LoRA only to the image-encoder attention projections and separately fine-tune the full mask decoder. The training objective combines focal loss~\cite{lin2017focal}, which downweights easy pixels, with a soft Dice loss related to the overlap objective used in V-Net~\cite{milletari2016vnet}. Boundary loss~\cite{kervadec2019boundary} is relevant to the observed boundary errors, but it was not used in our experiments and is discussed only as future work.
+
+\subsection{Food datasets and segmentation evaluation}
+FoodSeg103~\cite{wu2021foodseg103} supplies ingredient-level food masks and is our public training and evaluation source. Nutrition5k~\cite{thames2021nutrition5k} targets fine-grained nutritional understanding, while UEC-FoodPix Complete~\cite{okamoto2021uecfoodpix} provides another large food segmentation resource. Our work uses ingredient masks rather than calorie estimation. Region overlap is reported using the IoU convention common to PASCAL VOC~\cite{everingham2010voc}. Boundary F1 follows the general boundary-matching idea used in video object segmentation evaluation~\cite{perazzi2016davis}, with an explicitly stated two-pixel tolerance in our implementation.
+
+\section{Dataset Description}
+\label{sec:data}
+\subsection{Self-collected canteen data}
+The self-collected set contains 57 daily canteen and meal images. Each image has a same-sized, single-channel PNG mask. Pixel values 0 and 255 denote background and ignore, respectively; values 1--5 denote meat, fish, vegetable, rice, and other. The ``other'' class covers foods outside the four named categories, such as eggs, tofu, and fruit. Containers, price tags, packaging, chopsticks, and table surfaces are background. For mixed dishes, visible ingredients are annotated separately when a reliable boundary exists; otherwise the mixed food is assigned to ``other'' rather than forcing an entire plate into one target class.
+
+Images are divided by image, not by mask fragments, into 40 training, 6 validation, and 11 test images (approximately 7:1:2). No image appears in multiple splits. The current self-collected set contains no fish instance, so we make no self-collected fish claim. Same-class connected components smaller than 500 pixels are excluded from prompt generation and the main evaluation. This is an evaluation protocol, not an automatic correction of wrong labels.
+
+Annotations were created with Label Studio and checked for image-mask pairing, dimensions, legal pixel values, and duplicates. Failure-case review identified containers and ingredient classes that had been labeled inconsistently. Thirteen masks were corrected while preserving every image's original split: four training, three validation, and six test masks. Two ambiguous mixed-dish annotations were retained because automatic rewriting could introduce larger errors. Public annotations were not manually edited. Because test GT was corrected, we acknowledge possible review bias even though test predictions were not used to select checkpoints or tune hyperparameters.
+
+\subsection{Public data and training-source construction}
+FoodSeg103 is explicitly mapped from its original class IDs to the project taxonomy before sampling. The mapping covers every original ID and remains fixed across experiments. Using seed 42, we select 80 official training images for training and 20 for validation, and 80 official validation images as the public test set. Sampling is stratified so that approximately 20\% of selected images contain fish. This is a small reproducible subset, not a claim about full FoodSeg103 performance.
+
+\begin{table}[t]
+\centering
+\caption{Dataset splits. ``Mixed'' is evaluated on the self and public test sets separately; its test images are never pooled into one score.}
+\label{tab:datasets}
+\setlength{\tabcolsep}{4pt}
+\small
+\begin{tabular}{@{}lcccp{26mm}@{}}
+\toprule
+Source & Train & Val & Test & Purpose \\
+\midrule
+Self & 40 & 6 & 11 & Daily canteen domain \\
+Public & 80 & 20 & 80 & Fixed FoodSeg103 subset \\
+Mixed & 120 & 26 & 11 / 80 & Source-transfer study \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+Three training sources are constructed: self-only, public-only, and mixed. Mixed training concatenates 80 public and 40 self training images; its validation set contains 20 public and 6 self images. All sources use the same SAM initialization, training epochs, prompt rule, loss, and checkpoint-selection criterion. Table~\ref{tab:datasets} summarizes the protocol.
+
+\section{Approach}
+\label{sec:approach}
+\subsection{SAM and oracle-point prompts}
+For image $x$, SAM computes an image embedding $z=E_{\theta}(x)$. A positive point $p_j$ is encoded by the prompt encoder $P$, and the mask decoder $M_{\phi}$ produces mask logits $\ell_j$:
+\begin{equation}
+  \ell_j = M_{\phi}\left(E_{\theta}(x), P(p_j)\right), \qquad
+  \hat{y}_j = \mathbb{1}\!\left[\sigma(\operatorname{Up}(\ell_j)) > 0.5\right].
+\end{equation}
+Here $\operatorname{Up}$ restores the original image size and $\sigma$ is the sigmoid function.
+
+Let $C_j$ be one connected component of a GT category and let $D_j(p)$ be its Euclidean distance transform. We generate the prompt at the deepest interior pixel:
+\begin{equation}
+  p_j = \arg\max_{p\in C_j} D_j(p), \qquad |C_j| \geq 500.
+\end{equation}
+The predicted instance inherits the category of the GT component that supplied its prompt. This provides labels for controlled evaluation, not learned classification. Instances are written in sequence, so later predictions overwrite earlier ones where masks overlap. We retain this limitation in the analysis.
+
+\subsection{Image-encoder LoRA}
+For a frozen linear layer $W_0\in\mathbb{R}^{d_{\mathrm{out}}\times d_{\mathrm{in}}}$, LoRA learns
+\begin{equation}
+  W = W_0 + \Delta W, \qquad
+  \Delta W = \frac{\alpha}{r}BA,
+\end{equation}
+where $A\in\mathbb{R}^{r\times d_{\mathrm{in}}}$, $B\in\mathbb{R}^{d_{\mathrm{out}}\times r}$, and $r\ll\min(d_{\mathrm{in}},d_{\mathrm{out}})$. We set $r=8$, $\alpha=16$, and dropout to 0.1. Only the \texttt{qkv} and \texttt{proj} linear layers in image-encoder attention blocks receive adapters. The original SAM parameters, prompt encoder, and mask decoder are frozen in this branch, leaving approximately 0.442M trainable parameters.
+
+\subsection{Mask-decoder fine-tuning and combination}
+The decoder branch freezes $E_{\theta}$ and $P$ but updates all original mask-decoder parameters $\phi$, approximately 4.058M parameters. Image features are cached because the encoder is frozen. Decoder training updates once per instance; encoder-LoRA training averages instance losses within an image before each update. These schedules are reported explicitly because they make the branches controlled but not computationally identical.
+
+Both are supervised fine-tuning (SFT) experiments using GT masks; no reinforcement learning or distillation is used. The two branches are trained and selected independently. The combined configuration loads both chosen checkpoints at inference; it is not a third jointly trained model. Figure~\ref{fig:method} shows the three configurations and the shared supervision path.
+
+\begin{figure*}[t]
+\centering
+\resizebox{0.94\textwidth}{!}{\input{figures/method_overview.tex}}
+\caption{Method overview. Raw SAM freezes both adaptation branches. The LoRA branch updates only low-rank image-encoder attention parameters; the decoder branch updates the original mask-decoder parameters. The combined configuration loads independently selected weights from both branches. GT supplies prompts and supervision during training and controlled evaluation, so this is not automatic classification.}
+\label{fig:method}
+\end{figure*}
+
+\subsection{Optimization objective}
+For predicted probability $q_i$ and binary target $y_i$, define
+\begin{equation}
+  q_{t,i}=q_i y_i+(1-q_i)(1-y_i), \qquad
+  a_i=\alpha y_i+(1-\alpha)(1-y_i).
+\end{equation}
+The focal and soft Dice losses are
+\begin{align}
+  \mathcal{L}_{\mathrm{focal}}
+    &= \frac{1}{N}\sum_{i=1}^{N} a_i(1-q_{t,i})^{\gamma}
+       \operatorname{BCE}(q_i,y_i),\\
+  \mathcal{L}_{\mathrm{Dice}}
+    &= 1-\frac{2\sum_i q_i y_i+1}{\sum_i q_i+\sum_i y_i+1}.
+\end{align}
+We use $\alpha=0.25$, $\gamma=2$, and $\mathcal{L}=\mathcal{L}_{\mathrm{focal}}+\mathcal{L}_{\mathrm{Dice}}$. Both branches train for two epochs with AdamW and seed 42. The decoder learning rate is $5\times10^{-5}$ and the LoRA learning rate is $10^{-4}$. Checkpoints are selected by per-instance validation Dice at original image resolution, never by test metrics.
+
+\section{Experimental Results}
+\label{sec:results}
+\subsection{Implementation and evaluation metrics}
+Experiments run locally on an NVIDIA GeForce RTX 5060 Laptop GPU using PyTorch and SAM ViT-B. No proprietary vision-language API is used. All raw and adapted configurations receive identical image-mask pairs and prompts for a given test set. The validation Dice in Table~\ref{tab:main_results} is recomputed by the evaluation script as a per-image average; it differs from the per-instance validation Dice used for checkpoint selection.
+
+For each image, we compute metrics for categories present in its filtered GT, average across those categories, and then average across images. Background and ignore pixels are excluded from the category mean. With prediction $P_c$ and GT $G_c$,
+\begin{equation}
+  \operatorname{IoU}_c=\frac{|P_c\cap G_c|}{|P_c\cup G_c|},\qquad
+  \operatorname{Dice}_c=\frac{2|P_c\cap G_c|}{|P_c|+|G_c|}.
+\end{equation}
+Boundary precision and recall match extracted boundaries within two pixels, and Boundary F1 is $2PR/(P+R)$. These are segmentation scores, not classification accuracy.
+
+\subsection{Main comparison across training sources}
+\begin{table*}[t]
+\centering
+\caption{Main oracle-point results. ``Mixed'' means self-collected plus FoodSeg103 training data. The best value in each test metric is bold. Raw SAM has no adapted validation checkpoint.}
+\label{tab:main_results}
+\setlength{\tabcolsep}{4.3pt}
+\scriptsize
+\begin{tabular}{@{}llccccccc@{}}
+\toprule
+Training data & Configuration & Val Dice & Self mIoU & Self Dice & Self BF1 & Public mIoU & Public Dice & Public BF1 \\
+\midrule
+None & Raw SAM & -- & 0.348 & 0.442 & 0.185 & 0.445 & 0.545 & 0.306 \\
+\midrule
+Self & Decoder & 0.288 & 0.309 & 0.417 & 0.113 & 0.253 & 0.357 & 0.135 \\
+Self & Encoder LoRA & 0.408 & 0.443 & 0.547 & 0.213 & 0.492 & 0.595 & 0.344 \\
+Self & LoRA + decoder & 0.355 & 0.373 & 0.495 & 0.130 & 0.296 & 0.410 & 0.150 \\
+\midrule
+Public & Decoder & 0.597 & 0.536 & 0.641 & 0.188 & 0.556 & 0.669 & 0.345 \\
+Public & Encoder LoRA & 0.634 & 0.514 & 0.596 & 0.255 & 0.576 & 0.674 & 0.397 \\
+Public & LoRA + decoder & 0.634 & 0.508 & 0.599 & 0.176 & \textbf{0.591} & \textbf{0.695} & 0.379 \\
+\midrule
+Mixed & Decoder & 0.510 & 0.474 & 0.599 & 0.151 & 0.500 & 0.617 & 0.275 \\
+Mixed & Encoder LoRA & \textbf{0.636} & 0.536 & 0.623 & \textbf{0.265} & 0.582 & 0.677 & \textbf{0.402} \\
+Mixed & LoRA + decoder & \textbf{0.636} & \textbf{0.595} & \textbf{0.692} & 0.155 & 0.544 & 0.659 & 0.296 \\
+\bottomrule
+\end{tabular}
+\end{table*}
+
+Table~\ref{tab:main_results} answers the prompted-segmentation question. On the self-collected test set, mixed LoRA+decoder gives the highest region scores, improving mIoU by 0.247 and Dice by 0.250 over raw SAM. On the public test set, public-only LoRA+decoder is best in region overlap, improving mIoU by 0.146 and Dice by 0.150. Thus post-training can be effective on both domains, but the best training source depends on the target domain.
+
+Mixing data is not universally beneficial. Compared with public-only LoRA+decoder, mixed LoRA+decoder improves self mIoU from 0.508 to 0.595 but reduces public mIoU from 0.591 to 0.544. Similarly, the combined model is not automatically superior to a single branch. With self-only data, encoder LoRA reaches 0.443 self mIoU, whereas decoder-only and combined training reach 0.309 and 0.373. Updating only 0.442M encoder parameters is more stable than updating the decoder in this small-data setting, although two epochs and one split are insufficient for a general claim about LoRA superiority.
+
+\subsection{Ablation and per-class analysis}
+The four configurations form a module ablation: removing both adaptations is raw SAM, enabling only decoder or LoRA measures each component, and enabling both measures their independently trained combination. Region gains do not imply boundary gains. The best self BF1 is 0.265 from mixed LoRA, while the region-best mixed combined model obtains only 0.155, below raw SAM's 0.185. Mixed LoRA also gives the highest public BF1 (0.402), not the public region-best combined model (0.379). This dissociation motivates reporting boundary quality separately.
+
+\begin{table*}[t]
+\centering
+\caption{Per-class results shown as mIoU/Dice. Self best is mixed LoRA+decoder; public best is public-only LoRA+decoder. Bold marks the better configuration within each dataset-class pair. Fish has no self-collected support.}
+\label{tab:per_class}
+\setlength{\tabcolsep}{7pt}
+\small
+\begin{tabular}{@{}lcccclcc@{}}
+\toprule
+Class & $n$ & Self raw & Self best & Class & $n$ & Public raw & Public best \\
+\midrule
+Meat & 9 & 0.168/0.275 & \textbf{0.347/0.428} & Meat & 41 & \textbf{0.570/0.675} & 0.530/0.599 \\
+Fish & 0 & --/-- & --/-- & Fish & 16 & \textbf{0.739/0.810} & 0.602/0.663 \\
+Vegetable & 10 & 0.307/0.406 & \textbf{0.543/0.687} & Vegetable & 65 & 0.336/0.443 & \textbf{0.569/0.691} \\
+Rice & 6 & 0.610/0.699 & \textbf{0.725/0.826} & Rice & 6 & \textbf{0.606/0.685} & 0.550/0.661 \\
+Other & 10 & 0.488/0.581 & \textbf{0.683/0.767} & Other & 62 & 0.460/0.561 & \textbf{0.620/0.730} \\
+\bottomrule
+\end{tabular}
+\end{table*}
+
+Table~\ref{tab:per_class} shows why an aggregate improvement must not be assigned to every ingredient. The self region-best model improves all four supported self categories, but the sample counts are small and fish is absent. On public data, the region-best combined model improves vegetable and other substantially, while meat, fish, and rice decrease. In particular, fish mIoU falls from 0.739 to 0.602. These class-specific regressions coexist with a higher overall mIoU because categories and images are averaged under the stated protocol.
+
+\subsection{Qualitative results and failure cases}
+\begin{figure*}[t]
+\centering
+\includegraphics[width=\textwidth]{figures/qualitative_results.png}
+\caption{Qualitative comparisons on saved predictions. Self best uses mixed LoRA+decoder and public best uses public-only LoRA+decoder. The first and third rows maximize per-image mIoU gain in their respective domains; the second and fourth rows are the lowest-scoring cases for the corresponding adapted model. Colors are meat (crimson), fish (blue), vegetable (green), rice (yellow), and other (orange). Selection is metric-based, not random, and the exact scores and file IDs are stored in \texttt{figures/qualitative\_selection.json}.}
+\label{fig:qualitative}
+\end{figure*}
+
+Figure~\ref{fig:qualitative} presents both improvements and persistent failures using the same filtered GT as the numerical evaluation. The two self failure cases \texttt{2fd73620} and \texttt{14b197f8} remain at 0.141 and 0.313 mIoU after mixed adaptation, despite annotation correction. These examples were previously flagged for mixed ingredients and difficult meat/vegetable appearance; their continued low scores show that cleaning GT does not by itself resolve difficult instance boundaries. We therefore do not use only successful examples to argue effectiveness. Public failure cases also remain, consistent with the per-class regressions and the lack of uniform BF1 improvement.
+
+\subsection{Automatic discovery without GT prompts}
+The main experiments intentionally provide GT-derived points. To test target discovery, we run raw SAM's single-scale automatic mask generation with a fixed $16\times16$ grid, no GT point, and no category input. For each GT instance $G_j$ and generated mask set $\{A_k\}$, we compute $\max_k\operatorname{IoU}(G_j,A_k)$. Recall@IoU$t$ is the fraction of GT instances whose best IoU is at least $t$. Matching is class-agnostic and independent per GT instance; a prediction may be reused. It is therefore neither semantic mIoU nor detection mAP.
+
+\begin{table}[t]
+\centering
+\caption{Automatic mask coverage from raw SAM with a $16\times16$ grid. Pred. denotes generated candidate masks.}
+\label{tab:automatic}
+\setlength{\tabcolsep}{3.5pt}
+\scriptsize
+\begin{tabular}{@{}lrrrrrr@{}}
+\toprule
+Test & Img. & GT & Pred. & Best IoU & R@0.5 & R@0.75 \\
+\midrule
+Self & 11 & 149 & 672 & 0.244 & 0.228 & 0.121 \\
+Public & 80 & 295 & 2367 & 0.494 & 0.464 & 0.312 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\columnwidth]{figures/automatic_coverage.png}
+\caption{Automatic coverage is substantially lower on self-collected images. This class-agnostic oracle matching gives each GT instance its best candidate and is more permissive than a complete automatic detection pipeline.}
+\label{fig:automatic}
+\end{figure}
+
+Table~\ref{tab:automatic} and Figure~\ref{fig:automatic} reveal a large protocol gap. Only 22.8\% of self GT instances obtain a candidate with IoU at least 0.5, compared with 46.4\% on public test images. Public fish has a relatively high mean best IoU of 0.673, while public rice reaches only 0.218. Even this permissive oracle matching does not assign semantic labels or enforce one-to-one detection. A practical automatic application would still need a detector, classifier, or text/box prompt generator associated with each mask.
+
+\subsection{Limitations}
+The evidence is bounded by the dataset and experimental design. Self test contains only 11 images and no fish; the public experiment uses a fixed 180-image subset rather than full FoodSeg103. Training lasts two epochs and does not include a systematic hyperparameter search, multiple random seeds, or significance intervals. Two coarse self annotations were retained to avoid automatic relabeling errors. Components below 500 pixels are excluded, and overlapping semantic predictions are resolved by write order. Test-GT correction may introduce review bias, although it was not used for model selection. Finally, the oracle-point main table cannot be interpreted as automatic food recognition, and our comparisons do not claim superiority to segmentation architectures that were not trained in this study.
+
+\subsection{Discussion and conclusion}
+The answer to the project question is negative under both protocols. Raw SAM provides a useful segmentation prior, but its self-collected oracle-point score is below its public score, and its automatic coverage is insufficient for reliable canteen ingredient discovery. Post-training improves region overlap when the training source matches the target setting, with the strongest self result from mixed LoRA+decoder and the strongest public result from public-only LoRA+decoder. However, the combination can underperform a single branch, mixed data can hurt the public distribution, and region gains can coexist with boundary and category regressions. Future work should evaluate independent newly collected scenes, scene-grouped splits, multiple seeds, boundary-aware losses, multi-scale inference, and explicit detection or classification. These are proposed extensions, not completed experiments.
+
+\section{Team Member Contribution}
+\label{sec:contribution}
+The initial allocation sums to 100\%. Presentation participation will be included when the allocation is finalized.
+\begin{table}[h]
+\centering
+\setlength{\tabcolsep}{4pt}
+\scriptsize
+\begin{tabular}{@{}p{20mm}p{42mm}c@{}}
+\toprule
+Member & Main work & Contribution \\
+\midrule
+Wenzhe Huang & Coordination, mask-decoder training, ablation integration, report and presentation materials & 34\% \\
+Qingke Cao & Data collection and annotation, dataset validation, metrics and failure-case analysis & 33\% \\
+Hanran Ge & SAM deployment, zero-shot inference, image-encoder LoRA and checkpoints & 33\% \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\section*{Acknowledgement}
+We thank the course teaching team for the project guidance. We also thank the maintainers and contributors of Segment Anything, FoodSeg103, PyTorch, Hugging Face PEFT, and Label Studio for making their models, data, and software available, and acknowledge everyone who contributed daily food photographs to the self-collected dataset.
+
+{
+  \small
+  \bibliographystyle{ieeenat_fullname}
+  \bibliography{references}
+}
+
+\end{document}

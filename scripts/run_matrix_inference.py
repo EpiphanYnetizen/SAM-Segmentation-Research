@@ -38,6 +38,7 @@ def main() -> None:
     parser.add_argument("--sources", nargs="+", default=["raw", "self", "public", "mixed"])
     parser.add_argument("--configs", nargs="+", default=["decoder", "lora", "both"])
     parser.add_argument("--splits", nargs="+", default=["val", "self_test", "public_test"])
+    parser.add_argument("--force", action="store_true", help="已有指标也重新推理，适用于 GT 或权重更新后")
     parser.add_argument("--evaluate-only", action="store_true", help="不重跑推理，只重新计算已有预测的指标")
     args = parser.parse_args()
 
@@ -67,6 +68,7 @@ def main() -> None:
                 metrics_path = out_root / "metrics.json"
                 if (
                     not args.evaluate_only
+                    and not args.force
                     and metrics_path.is_file()
                     and len(list(pred_dir.glob("*.png"))) > 0
                 ):

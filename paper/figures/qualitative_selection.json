@@ -1,0 +1,78 @@
+[
+  {
+    "stem": "a9d6297d056821fdf574393c1592b4ad",
+    "gt_dir": "data\\splits\\test",
+    "raw_dir": "outputs\\matrix\\raw\\self_test\\preds",
+    "best_dir": "outputs\\matrix\\mixed\\both\\self_test\\preds",
+    "raw_metrics": {
+      "mIoU": 0.014433319496139956,
+      "meanDice": 0.028336783087015815,
+      "meanBoundaryF1": 0.006450574544737006
+    },
+    "best_metrics": {
+      "mIoU": 0.9058391832347861,
+      "meanDice": 0.9504753794076464,
+      "meanBoundaryF1": 0.3082915390626031
+    },
+    "improvement": 0.8914058637386462,
+    "source": "Self",
+    "selection": "largest mIoU gain"
+  },
+  {
+    "stem": "2fd736205d8b46fdd2afeb875f912236",
+    "gt_dir": "data\\splits\\test",
+    "raw_dir": "outputs\\matrix\\raw\\self_test\\preds",
+    "best_dir": "outputs\\matrix\\mixed\\both\\self_test\\preds",
+    "raw_metrics": {
+      "mIoU": 0.12090450692648191,
+      "meanDice": 0.21454298137233993,
+      "meanBoundaryF1": 0.09304569459793986
+    },
+    "best_metrics": {
+      "mIoU": 0.14122973694002497,
+      "meanDice": 0.22230378603529374,
+      "meanBoundaryF1": 0.053297981019809544
+    },
+    "improvement": 0.020325230013543055,
+    "source": "Self",
+    "selection": "lowest fine-tuned mIoU"
+  },
+  {
+    "stem": "validation_01241",
+    "gt_dir": "data\\experiments\\foodseg103_mix_42\\public\\test",
+    "raw_dir": "outputs\\matrix\\raw\\public_test\\preds",
+    "best_dir": "outputs\\matrix\\public\\both\\public_test\\preds",
+    "raw_metrics": {
+      "mIoU": 0.18283205248287526,
+      "meanDice": 0.3000739443420895,
+      "meanBoundaryF1": 0.09210291766688627
+    },
+    "best_metrics": {
+      "mIoU": 0.9326159608822362,
+      "meanDice": 0.9651007665058401,
+      "meanBoundaryF1": 0.5829736200066059
+    },
+    "improvement": 0.7497839083993609,
+    "source": "Public",
+    "selection": "largest mIoU gain"
+  },
+  {
+    "stem": "validation_02002",
+    "gt_dir": "data\\experiments\\foodseg103_mix_42\\public\\test",
+    "raw_dir": "outputs\\matrix\\raw\\public_test\\preds",
+    "best_dir": "outputs\\matrix\\public\\both\\public_test\\preds",
+    "raw_metrics": {
+      "mIoU": 0.3930284010801385,
+      "meanDice": 0.5274230328256325,
+      "meanBoundaryF1": 0.3459056727483237
+    },
+    "best_metrics": {
+      "mIoU": 0.10398119757314012,
+      "meanDice": 0.1815603083361209,
+      "meanBoundaryF1": 0.23464041805844427
+    },
+    "improvement": -0.28904720350699836,
+    "source": "Public",
+    "selection": "lowest fine-tuned mIoU"
+  }
+]

@@ -97,6 +97,21 @@ python scripts\render_failure_cases.py --gt data\splits\test --pred outputs\matr
 汇总会同时生成 `per_class.md`；失败案例脚本只做低分初筛，错误类型与 GT 正确性必须人工看图确认。
 结果见 [`docs/report/results.md`](./report/results.md)。
 
+## 实验 5：固定网格点自动分割补充
+
+- 仅使用原始 SAM，16×16 固定网格点，`crop_n_layers=0`，不使用 GT 提供提示点、框或类别。
+- 输出是自动实例编号；每个有效 GT 实例独立寻找 IoU 最大的自动 mask，报告 mean best IoU 与
+  IoU≥0.5 / 0.75 的实例召回率。
+- 该实验回答“不给人工点，SAM 能否自动发现并覆盖目标”，不回答自动分类，也不是检测 mAP。
+  不允许与 oracle-point 主表的语义 mIoU 作数值上的直接优劣比较。
+
+```powershell
+python model/automatic_inference.py --data-dir data/splits/test --out outputs/automatic/self_test/preds
+python evaluation/evaluate_automatic.py --gt data/splits/test --pred outputs/automatic/self_test/preds --out outputs/automatic/self_test/metrics.json
+python model/automatic_inference.py --data-dir data/experiments/foodseg103_mix_42/public/test --out outputs/automatic/public_test/preds
+python evaluation/evaluate_automatic.py --gt data/experiments/foodseg103_mix_42/public/test --pred outputs/automatic/public_test/preds --out outputs/automatic/public_test/metrics.json
+```
+
 ## 对比表
 
 自采集首版对比表由 `scripts/run_ablation.py` 从多份 metrics JSON 生成；三来源矩阵由 `scripts/summarize_matrix.py` 生成。单份表格都是按 mIoU 排序或按来源分组，不能只挑最好的一行写结论。

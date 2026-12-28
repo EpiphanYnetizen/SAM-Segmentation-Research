@@ -15,7 +15,7 @@
     python model/train_mask_decoder.py --check
 
 用假数据 smoke test：
-    python model/train_mask_decoder.py --data-dir outputs/smoke_train --epochs 2 --limit 2 --out outputs/smoke_train_run
+    python model/train_mask_decoder.py --data-dir outputs/archive/legacy_runs/smoke_train --epochs 2 --limit 2 --out outputs/smoke_train_run
 """
 from __future__ import annotations
 

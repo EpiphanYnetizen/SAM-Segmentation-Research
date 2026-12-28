@@ -18,7 +18,10 @@ data/splits/*
 data/public/*
 !data/public/.gitkeep
 data/experiments/
-outputs/
+outputs/*
+!outputs/README.md
+paper/build/
+paper/figures/*.png
 docs/video-script.md
 checkpoints/
 *.onnx

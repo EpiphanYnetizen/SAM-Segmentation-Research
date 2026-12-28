@@ -1,0 +1,30 @@
+\tikzset{
+  block/.style={draw, align=center, minimum height=10mm, inner sep=4pt, font=\small},
+  frozen/.style={block, fill=gray!12},
+  adapted/.style={block, fill=cvprblue!12},
+  objective/.style={block, fill=orange!14},
+  arrow/.style={-{Latex[length=2mm]}, thick}
+}
+\begin{tikzpicture}[node distance=8mm and 10mm]
+  \node[frozen] (image) {Food image $x$};
+  \node[adapted, right=of image, minimum width=34mm] (encoder)
+    {SAM ViT-B image encoder\\optional encoder LoRA};
+  \node[frozen, below=of encoder, minimum width=34mm] (prompt)
+    {Frozen prompt encoder\\positive point $p_j$};
+  \node[adapted, right=of encoder, minimum width=34mm] (decoder)
+    {SAM mask decoder\\optional full fine-tuning};
+  \node[frozen, right=of decoder, minimum width=28mm] (prediction)
+    {Instance mask\\inherited label $c_j$};
+  \node[frozen, below=of prediction, minimum width=28mm] (target)
+    {Filtered GT instance\\$y_j$};
+  \node[objective, below=of decoder, minimum width=34mm] (loss)
+    {Focal + soft Dice loss};
+  \draw[arrow] (image) -- (encoder);
+  \draw[arrow] (encoder) -- (decoder);
+  \draw[arrow] (prompt) -- (decoder);
+  \draw[arrow] (decoder) -- (prediction);
+  \draw[arrow] (decoder) -- (loss);
+  \draw[arrow] (target) -- (loss);
+  \node[draw, dashed, fit=(encoder)(decoder), inner sep=4pt,
+        label=above:{Raw SAM freezes both branches; adaptation selects one or loads both}] {};
+\end{tikzpicture}

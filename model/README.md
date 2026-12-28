@@ -10,6 +10,7 @@
 | `config/default.yaml` | 组员 B | `train_lora.py` 的超参 |
 | `config/mask_decoder.yaml` | 组长 | `train_mask_decoder.py` 的超参 |
 | `sam_runtime.py` | 组长 | 权重/Adapter 加载、实例提示构造，推理与训练共用 |
+| `automatic_inference.py` | 组长 | 原始 SAM 固定网格点自动分割，输出实例编号而非语义类别 |
 
 两条实验分支独立推进，最终在 `evaluation/` 统一对比。
 
@@ -79,6 +80,18 @@ python model/quick_demo.py --image data/raw/xxx.jpg --point 800 600
 ```
 
 自动模式不需要任何标注，用来确认权重能加载、显卡能跑；结果保存在 `outputs/demo/`。
+旧示例已归档到 `outputs/archive/legacy_runs/demo/`，再次运行会重新生成 `outputs/demo/`。
+
+### 6. 固定网格点自动分割补充实验
+
+```bash
+python model/automatic_inference.py --data-dir data/splits/test --out outputs/automatic/self_test/preds
+python evaluation/evaluate_automatic.py --gt data/splits/test --pred outputs/automatic/self_test/preds --out outputs/automatic/self_test/metrics.json
+```
+
+默认使用原始 SAM、16×16 网格点、单尺度输入，过滤小于 500 像素的实例。输出 PNG 的像素值是
+自动实例编号，不是 `meat/fish/...` 类别；评测只统计每个 GT 实例能找到的最佳 IoU 与召回率，
+不得写成自动分类准确率，也不能与 oracle-point 主表的语义 mIoU 直接比较。
 
 ## 组长任务
 
@@ -94,14 +107,15 @@ loss 为 focal + dice；checkpoint 保存为 `{"model": state_dict}`。
 合成数据 smoke test（不依赖组员 A）：
 
 ```bash
-python model/train_mask_decoder.py --data-dir outputs/smoke_train \
-  --val-dir outputs/smoke_train --epochs 2 --limit 2 \
+python model/train_mask_decoder.py --data-dir outputs/archive/legacy_runs/smoke_train \
+  --val-dir outputs/archive/legacy_runs/smoke_train --epochs 2 --limit 2 \
   --out outputs/smoke_train_run
 ```
 
 实测：4 个合成实例，2 epoch，loss `0.0067 -> 0.0000`，val Dice `1.0000`；
 `outputs/smoke_train_run/mask_decoder.pth` 可被
-`zero_shot_inference.py --decoder-ckpt` 加载，评测 mIoU≈1.0。
+`zero_shot_inference.py --decoder-ckpt` 加载，评测 mIoU≈1.0。旧的 smoke 数据与产物已归档在
+`outputs/archive/legacy_runs/`，上面的命令可重新生成一份 `outputs/smoke_train_run/`。
 
 正式训练把 `--data-dir` / `--val-dir` 换成对应来源的 train / val（仅自采集 `data/splits`、公开子集 `data/experiments/foodseg103_mix_42/public` 或混合 `.../mixed`，见根目录 README 与 `docs/experiment-plan.md`），实验输出放 `outputs/matrix/<source>/{decoder,lora}/`，选定后再复制到统一交付路径 `checkpoints/finetuned/mask_decoder.pth` 与 `checkpoints/finetuned/encoder_lora/`。这些权重都被 Git 忽略，需要私下共享。
 
@@ -117,6 +131,8 @@ python model/train_mask_decoder.py --data-dir outputs/smoke_train \
 - `zero_shot_inference.py`、`quick_demo.py`、`sam_runtime.py`：已在真实 `val` / `test` 上跑通；默认忽略面积小于 500 像素的 GT 碎点。
 - `train_mask_decoder.py`：已在真实 `data/splits/train` 上训练，图像特征缓存后只训 mask decoder。
 - `train_lora.py`：训练循环已实现，只训练 image encoder 的 LoRA 参数，adapter 可被推理脚本和网页加载。
+- `automatic_inference.py`：固定网格点自动分割已在自采 test 与公开 test 跑通，实例覆盖结果由
+  `evaluation/evaluate_automatic.py` 计算，与 oracle-point 主表分开报告。
 
 ### 实测结果（首版，仅自采集训练）
 
@@ -155,5 +171,6 @@ encoder LoRA 单分支；不能写成“所有指标全面提升”。`fish` 在
 ### 当前统一交付权重（混合训练）
 
 `checkpoints/finetuned/` 现在是“自采集 + FoodSeg103”混合训练按混合 val 选出的组合模型（LoRA + mask decoder）。
-在自采 test 11 张上 mIoU 0.598 / Dice 0.699 / BoundaryF1 0.167，在公开 test 80 张上 0.565 / 0.680 / 0.307；
+2026-12-28 标注返修复评后，自采 test 11 张上 mIoU 0.595 / Dice 0.692 / BoundaryF1 0.155，
+公开 test 80 张上 0.544 / 0.659 / 0.296；混合 LoRA 取第 1 轮，混合 decoder 取第 2 轮。
 完整三来源对比、验证口径与限制见 [`../docs/report/results.md`](../docs/report/results.md)。

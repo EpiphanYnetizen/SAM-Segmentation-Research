@@ -55,6 +55,20 @@ python scripts/summarize_matrix.py --out outputs/matrix/summary.md
 第二份命令同时生成 `outputs/matrix/per_class.md`。这里的类别是提示点所属 GT 实例的类别，
 不是 SAM 自动分类的结果。
 
+GT 或权重更新后，矩阵脚本默认会跳过已有结果；此时必须显式加 `--force` 重跑，不能只加
+`--evaluate-only` 复用旧预测：
+
+```bash
+python scripts/run_matrix_inference.py --sources self mixed --force
+```
+
+## 自动实例 mask 评估
+
+`evaluate_automatic.py` 接收 `automatic_inference.py` 生成的实例编号 PNG，对每个有效 GT
+实例寻找 IoU 最大的自动 mask，输出 `mean_best_iou`、`recall_at_0.5`、`recall_at_0.75`。
+该匹配是无类别的实例覆盖上限分析：允许不同 GT 实例选择同一个预测，也不惩罚类别错误，
+因此不是语义 mIoU、检测 mAP 或分类准确率。报告中必须与点提示主表分开。
+
 ## 失败案例候选
 
 `scripts/render_failure_cases.py` 按 mIoU 从低到高生成原图、GT、预测并排图和复核清单：
