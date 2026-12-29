@@ -26,8 +26,9 @@ pip install -r model/requirements.txt
 
 放置于 `checkpoints/`（git 忽略）：
 
-- 首选 `sam_vit_b_01ec64.pth`（Meta SAM ViT-B）
-- 显存不足时改用 MobileSAM，或使用 HuggingFace `facebook/sam-vit-base`
+- 训练与主实验使用 `sam_vit_b_01ec64.pth`（Meta SAM ViT-B）。
+- 外部基线使用官方 `mobile_sam.pt`（MobileSAM `vit_t`）；它不能加载 ViT-B 的 LoRA 或
+  decoder 权重，也不是两条微调分支的替代基座。
 
 ### 3. zero-shot 推理
 
@@ -93,6 +94,28 @@ python evaluation/evaluate_automatic.py --gt data/splits/test --pred outputs/aut
 自动实例编号，不是 `meat/fish/...` 类别；评测只统计每个 GT 实例能找到的最佳 IoU 与召回率，
 不得写成自动分类准确率，也不能与 oracle-point 主表的语义 mIoU 直接比较。
 
+### 7. MobileSAM 同协议外部基线（可选复现）
+
+MobileSAM 使用独立依赖，仍在项目 `.venv` 中安装：
+
+```powershell
+.venv\Scripts\python.exe -m pip install -r model\requirements-mobilesam.txt
+```
+
+将官方 `mobile_sam.pt` 放到 `checkpoints/`。以下命令使用与原始 ViT-B 相同的 GT 单点提示、
+`min_instance_area=500` 和评估脚本；不加载任何本项目微调权重：
+
+```powershell
+.venv\Scripts\python.exe model\zero_shot_inference.py --model-type vit_t --checkpoint checkpoints\mobile_sam.pt --data-dir data\splits\test --out outputs\baselines\mobile_sam\self_test\preds
+.venv\Scripts\python.exe evaluation\evaluate.py --gt data\splits\test --pred outputs\baselines\mobile_sam\self_test\preds --out outputs\baselines\mobile_sam\self_test\metrics.json
+
+.venv\Scripts\python.exe model\zero_shot_inference.py --model-type vit_t --checkpoint checkpoints\mobile_sam.pt --data-dir data\experiments\foodseg103_mix_42\public\test --out outputs\baselines\mobile_sam\public_test\preds
+.venv\Scripts\python.exe evaluation\evaluate.py --gt data\experiments\foodseg103_mix_42\public\test --pred outputs\baselines\mobile_sam\public_test\preds --out outputs\baselines\mobile_sam\public_test\metrics.json
+```
+
+实测自采 test 为 mIoU 0.325 / Dice 0.414 / BF1 0.189，公开 test 为
+0.440 / 0.539 / 0.276。这里只比较相同协议下的分割指标，没有测量速度或显存。
+
 ## 组长任务
 
 ```bash
@@ -133,6 +156,8 @@ python model/train_mask_decoder.py --data-dir outputs/archive/legacy_runs/smoke_
 - `train_lora.py`：训练循环已实现，只训练 image encoder 的 LoRA 参数，adapter 可被推理脚本和网页加载。
 - `automatic_inference.py`：固定网格点自动分割已在自采 test 与公开 test 跑通，实例覆盖结果由
   `evaluation/evaluate_automatic.py` 计算，与 oracle-point 主表分开报告。
+- `requirements-mobilesam.txt`：固定 MobileSAM 官方源码提交与 `timm` 版本；官方 `vit_t`
+  权重已在自采 test（11 张）和公开 test（80 张）完成同协议 zero-shot 推理与评估。
 
 ### 实测结果（首版，仅自采集训练）
 

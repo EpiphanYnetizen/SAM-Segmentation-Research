@@ -76,16 +76,25 @@ def instance_prompts(
 
 
 def load_sam(checkpoint: Path, model_type: str = "vit_b", device: str = "cuda"):
-    try:
-        from segment_anything import sam_model_registry
-    except ImportError as exc:
-        raise SystemExit(
-            "当前解释器里没有 segment-anything。\n"
-            f"  当前解释器: {sys.executable}\n"
-            "  正确做法: 用仓库的 .venv 运行，例如\n"
-            "    .\\.venv\\Scripts\\python.exe model\\train_lora.py --check\n"
-            "  确认依赖装在 .venv 里: .\\.venv\\Scripts\\pip.exe install -r model\\requirements.txt"
-        ) from exc
+    if model_type == "vit_t":
+        try:
+            from mobile_sam import sam_model_registry
+        except ImportError as exc:
+            raise SystemExit(
+                "MobileSAM 需要 mobile-sam 与 timm。\n"
+                "  用 .venv 安装: .\\.venv\\Scripts\\pip.exe install -r model\\requirements-mobilesam.txt"
+            ) from exc
+    else:
+        try:
+            from segment_anything import sam_model_registry
+        except ImportError as exc:
+            raise SystemExit(
+                "当前解释器里没有 segment-anything。\n"
+                f"  当前解释器: {sys.executable}\n"
+                "  正确做法: 用仓库的 .venv 运行，例如\n"
+                "    .\\.venv\\Scripts\\python.exe model\\train_lora.py --check\n"
+                "  确认依赖装在 .venv 里: .\\.venv\\Scripts\\pip.exe install -r model\\requirements.txt"
+            ) from exc
 
     checkpoint = Path(checkpoint)
     if not checkpoint.is_file():
@@ -102,7 +111,12 @@ def load_predictor(
     decoder_ckpt: Path | None = None,
 ):
     """加载 SAM，可选叠加 LoRA adapter 与 mask decoder 权重，返回 SamPredictor。"""
-    from segment_anything import SamPredictor
+    if model_type == "vit_t":
+        if lora_dir is not None or decoder_ckpt is not None:
+            raise SystemExit("MobileSAM 基线不能加载 SAM ViT-B 的 LoRA 或 decoder 微调权重")
+        from mobile_sam import SamPredictor
+    else:
+        from segment_anything import SamPredictor
 
     sam = load_sam(checkpoint, model_type, device)
 

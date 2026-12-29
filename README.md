@@ -15,7 +15,7 @@
 
 ## 项目要做什么
 
-一句话：在公开数据集 FoodSeg103 和自采食堂数据集上研究 SAM 的分割失败边界，再分别微调 image encoder（LoRA）和 mask decoder，用 mIoU / Dice / 边界 F1 对比微调前后表现，最后提供点提示分割演示 UI。
+一句话：在公开数据集 FoodSeg103 和自采食堂数据集上研究 SAM 的分割失败边界，再分别微调 image encoder（LoRA）和 mask decoder，用 mIoU / Dice / 边界 F1 对比原始 SAM、MobileSAM 外部基线与微调模型，最后提供点提示分割演示 UI。
 
 ```text
 公开 FoodSeg103 ─→ 公开集实验 ─┐
@@ -53,6 +53,10 @@
 
 - `checkpoints/finetuned/encoder_lora/`
 - `checkpoints/finetuned/mask_decoder.pth`
+
+MobileSAM 也已使用官方 `vit_t` 权重完成同协议外部 zero-shot 基线；它不加载本项目 ViT-B 的
+LoRA 或 decoder 权重。安装与复现命令见 [`model/README.md`](./model/README.md)，结果见
+[`docs/report/results.md`](./docs/report/results.md)。
 
 训练前先跑自检：
 
@@ -145,6 +149,7 @@ python scripts\render_failure_cases.py --gt data\splits\test --pred outputs\matr
 - [x] 三人：完成 FoodSeg103 公开集实验与三来源对比（固定 80/20/80 子集，结果见 `docs/report/results.md`）
 - [x] 三人：完成各类别指标与失败案例候选图（图鉴待人工确认）
 - [x] 三人：完成固定 16×16 网格点自动分割补充实验及实例覆盖指标
+- [x] 组长：完成 MobileSAM 同协议外部 zero-shot 基线（自采 11 张、公开 80 张）
 - [x] 组长：按最新课程说明完成 CVPR 2026 英文初版报告（LaTeX 源文件见 `paper/`）
 - [ ] 三人：人工确认返修后的失败案例图鉴，完成答辩演示
 - [ ] 组长：复核英文初稿的图表与引用，完成最终版 PDF
@@ -163,6 +168,8 @@ python scripts\render_failure_cases.py --gt data\splits\test --pred outputs\matr
 - 主评测是 **GT 点提示分割**，不是自动分类；补充的固定网格点实验已完成，自采 / 公开 test 的
   Recall@IoU 0.5 分别为 0.228 / 0.464，说明自动发现食材仍困难。返修后的失败案例候选已重新生成，
   具体归因仍需逐张人工确认。
+- MobileSAM 同协议外部基线在自采 / 公开 test 上的 mIoU 分别为 0.325 / 0.440，Dice 为
+  0.414 / 0.539，区域分数略低于原始 ViT-B；本轮没有测量运行速度，不能据此声称它更快或全面更差。
 - 公开子集清单见 `data/manifests/foodseg103_mix_42.json`；`data/experiments/` 与 `outputs/` 均不进 Git，换机器需重跑 `prepare_mixed_experiment.py` 与训练/评估命令。
 
 ## 环境准备
@@ -180,6 +187,7 @@ pip install -r requirements.txt
 | 组员 A | Label Studio（建议独立环境，见 [`data/README.md`](./data/README.md)） |
 | 组员 B | `pip install -r model/requirements.txt` |
 | 组长（要跑 UI） | `pip install -r app/requirements.txt` |
+| 复现 MobileSAM 外部基线 | `pip install -r model/requirements-mobilesam.txt` |
 
 当前项目 `.venv` 使用 Python 3.10。Windows GPU 环境在 `model/requirements.txt` 中固定为
 `torch==2.11.0+cu128` 与 `torchvision==0.26.0+cu128`，并使用 PyTorch cu128 索引。
@@ -241,7 +249,7 @@ python -c "import torch, segment_anything; print(torch.__version__, torch.cuda.i
 
 | 层 | 技术 |
 |---|---|
-| 分割模型 | `segment-anything`（SAM ViT-B）或 SAM2 |
+| 分割模型 | `segment-anything`（SAM ViT-B 训练基座）；MobileSAM 仅作独立 zero-shot 外部基线 |
 | 微调 | PyTorch + `peft`（LoRA） |
 | 标注 | Label Studio |
 | 评测 | NumPy + SciPy，指标在 `evaluation/metrics.py` 自己实现，不用黑盒 |

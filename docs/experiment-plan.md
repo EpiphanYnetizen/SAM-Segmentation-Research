@@ -112,6 +112,29 @@ python model/automatic_inference.py --data-dir data/experiments/foodseg103_mix_4
 python evaluation/evaluate_automatic.py --gt data/experiments/foodseg103_mix_42/public/test --pred outputs/automatic/public_test/preds --out outputs/automatic/public_test/metrics.json
 ```
 
+## 实验 6：MobileSAM 同协议外部基线
+
+- 使用官方 MobileSAM `vit_t` 权重，不参与本项目训练，也不加载 ViT-B 的 LoRA / decoder 权重。
+- 与原始 SAM 使用完全相同的 GT 单点提示、`min_instance_area=500` 和 `evaluation/evaluate.py`。
+- 目的是增加一个独立外部参照，不是比较推理速度；本轮没有进行速度或显存 benchmark。
+- 输出保存在本地 `outputs/baselines/mobile_sam/{self_test,public_test}/`，不进 Git。
+
+```powershell
+# 独立依赖仍安装到项目 .venv；权重放到 checkpoints/mobile_sam.pt
+.venv\Scripts\python.exe -m pip install -r model\requirements-mobilesam.txt
+
+# 自采 test
+.venv\Scripts\python.exe model\zero_shot_inference.py --model-type vit_t --checkpoint checkpoints\mobile_sam.pt --data-dir data\splits\test --out outputs\baselines\mobile_sam\self_test\preds
+.venv\Scripts\python.exe evaluation\evaluate.py --gt data\splits\test --pred outputs\baselines\mobile_sam\self_test\preds --out outputs\baselines\mobile_sam\self_test\metrics.json
+
+# 公开 test
+.venv\Scripts\python.exe model\zero_shot_inference.py --model-type vit_t --checkpoint checkpoints\mobile_sam.pt --data-dir data\experiments\foodseg103_mix_42\public\test --out outputs\baselines\mobile_sam\public_test\preds
+.venv\Scripts\python.exe evaluation\evaluate.py --gt data\experiments\foodseg103_mix_42\public\test --pred outputs\baselines\mobile_sam\public_test\preds --out outputs\baselines\mobile_sam\public_test\metrics.json
+```
+
+实测自采 test：mIoU 0.325 / Dice 0.414 / BF1 0.189；公开 test：0.440 / 0.539 / 0.276。
+两套评测均无缺失或多余预测，具体数值以对应 `metrics.json` 为准。
+
 ## 对比表
 
 自采集首版对比表由 `scripts/run_ablation.py` 从多份 metrics JSON 生成；三来源矩阵由 `scripts/summarize_matrix.py` 生成。单份表格都是按 mIoU 排序或按来源分组，不能只挑最好的一行写结论。

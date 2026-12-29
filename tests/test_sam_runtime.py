@@ -4,7 +4,12 @@ import numpy as np
 import pytest
 from PIL import Image
 
-from model.sam_runtime import instance_prompts, list_image_mask_pairs, predict_with_prompt
+from model.sam_runtime import (
+    instance_prompts,
+    list_image_mask_pairs,
+    load_predictor,
+    predict_with_prompt,
+)
 
 
 def test_instance_prompts_split_classes_and_instances() -> None:
@@ -113,3 +118,12 @@ def test_predict_with_prompt_forwards_point_and_returns_mask() -> None:
     assert predictor.received["labels"].tolist() == [1]
     assert predictor.received["box"] is None
     assert predictor.received["multimask"] is False
+
+
+def test_mobile_sam_rejects_vit_b_adapters(tmp_path: Path) -> None:
+    with pytest.raises(SystemExit, match="MobileSAM"):
+        load_predictor(
+            tmp_path / "mobile_sam.pt",
+            model_type="vit_t",
+            lora_dir=tmp_path / "encoder_lora",
+        )
